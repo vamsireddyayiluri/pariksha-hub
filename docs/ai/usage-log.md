@@ -24,3 +24,17 @@ Append-only record of AI-assisted work; corrections belong in a new entry.
   Phase 1 hook files; added deterministic event-ID-derived retry jitter and
   correlation ID fields to queue retry logs. Scenario/domain behavior is not
   claimed or marked as passing.
+
+### 2026-12-19 01:29 IST — Phase 3 baseline matrix and assumptions
+- **Generated**: `docs/implementation-matrix.md` from the existing repository
+  state, plus decisions for assumptions A-001, A-003, A-004, A-005, A-006,
+  A-007, and A-008 as requested for the five minimum scenarios.
+- **Checked**: Inspected the service, worker, database, queue, and test trees.
+  The matrix marks all five domain scenarios and all ten domain invariants
+  missing; it does not treat the passing generic RabbitMQ tests as domain
+  coverage.
+- **How**: Read the current files and searched the workspace paths; checked
+  the previously captured real integration result (3 files, 4 tests passed).
+- **Changed before accepting**: No domain status was inferred from README
+  stubs or planned work. Decisions are recorded in the existing assumption
+  entries; unrelated open questions remain TBD.
