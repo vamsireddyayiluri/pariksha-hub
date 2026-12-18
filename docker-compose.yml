@@ -1,0 +1,118 @@
+name: parikshahub
+
+networks:
+  parikshahub:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  redis-data:
+  rabbitmq-data:
+  minio-data:
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: parikshahub-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-parikshahub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_locally}
+      POSTGRES_DB: ${POSTGRES_DB:-parikshahub}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-parikshahub} -d ${POSTGRES_DB:-parikshahub}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - parikshahub
+
+  redis:
+    image: redis:7-alpine
+    container_name: parikshahub-redis
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks:
+      - parikshahub
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: parikshahub-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-parikshahub}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-change_me_locally}
+    ports:
+      - '5672:5672'
+      - '${RABBITMQ_MANAGEMENT_PORT:-15672}:15672'
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - parikshahub
+
+  minio:
+    # MinIO pulled its images from Docker Hub and locked down quay.io in
+    # Sept 2026; Chainguard's community mirror is the maintained, anonymous-
+    # pull replacement (see docs/adr for the MinIO ADR). The -dev tag is used
+    # because the minimal tag ships no wget/shell for the healthcheck to use.
+    image: cgr.dev/chainguard/minio:latest-dev
+    container_name: parikshahub-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-parikshahub}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change_me_locally}
+    ports:
+      - '${MINIO_PORT:-9000}:9000'
+      - '${MINIO_CONSOLE_PORT:-9001}:9001'
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://localhost:9000/minio/health/live']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks:
+      - parikshahub
+
+  # One-shot init: waits for MinIO, creates the buckets the platform needs,
+  # then exits. Safe to re-run (bucket creation is idempotent via `mc mb -p`).
+  minio-init:
+    image: cgr.dev/chainguard/minio-client:latest-dev
+    container_name: parikshahub-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-parikshahub}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change_me_locally}
+      MINIO_BUCKET_SHEETS: ${MINIO_BUCKET_SHEETS:-sheets}
+      MINIO_BUCKET_ADMIT_CARDS: ${MINIO_BUCKET_ADMIT_CARDS:-admit-cards}
+    entrypoint: ['/bin/sh', '/init/init-buckets.sh']
+    volumes:
+      - ./docker/minio-init:/init:ro
+    networks:
+      - parikshahub
+    restart: 'no'
