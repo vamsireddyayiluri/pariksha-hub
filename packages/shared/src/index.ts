@@ -8,3 +8,5 @@ export * from './env';
 export * from './redis';
 export * from './minio';
 export * from './serviceBase';
+export * from './workerBase';
+export * from './queue';

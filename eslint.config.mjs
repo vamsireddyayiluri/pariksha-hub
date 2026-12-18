@@ -11,6 +11,7 @@ export default tseslint.config(
       '**/*.d.ts',
       '**/generated/**',
       'packages/database/prisma/**/migrations/**',
+      '.claude/hooks/**',
     ],
   },
   js.configs.recommended,
@@ -19,7 +20,10 @@ export default tseslint.config(
   {
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
+      ],
       'no-console': ['warn', { allow: ['warn', 'error'] }],
     },
   },
@@ -28,5 +32,5 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
     },
-  }
+  },
 );
