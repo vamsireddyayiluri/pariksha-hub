@@ -2,13 +2,6 @@
   "files": [],
   "references": [
     { "path": "packages/config" },
-    { "path": "packages/shared" },
-    { "path": "packages/events" },
-    { "path": "packages/database" },
-    { "path": "services/candidate-service" },
-    { "path": "services/payment-service" },
-    { "path": "services/allocation-service" },
-    { "path": "workers/allocation-worker" },
-    { "path": "workers/scanning-worker" }
+    { "path": "packages/shared" }
   ]
 }
