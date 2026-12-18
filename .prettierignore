@@ -1,0 +1,7 @@
+dist
+coverage
+node_modules
+*.md
+package-lock.json
+packages/database/prisma/**/migrations
+apps/web/dist

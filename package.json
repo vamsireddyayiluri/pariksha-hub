@@ -1,0 +1,43 @@
+{
+  "name": "parikshahub",
+  "private": true,
+  "version": "0.0.0",
+  "description": "ParikshaHub — distributed exam platform (Phase 2: foundation scaffold, no exam business logic yet)",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "apps/*",
+    "services/*",
+    "workers/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "docker compose up -d && npm run db:migrate && concurrently -n candidate,payment,allocation,alloc-worker,scan-worker,web -c blue,green,yellow,magenta,cyan,white \"npm run dev -w services/candidate-service\" \"npm run dev -w services/payment-service\" \"npm run dev -w services/allocation-service\" \"npm run dev -w workers/allocation-worker\" \"npm run dev -w workers/scanning-worker\" \"npm run dev -w apps/web\"",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "db:migrate": "npm run db:migrate --workspace packages/database",
+    "db:seed": "npm run db:seed --workspace packages/database",
+    "scenario": "echo \"NOT IMPLEMENTED: the scenario runner ships in a later phase (see CLAUDE.md scope priority). This command intentionally does nothing yet.\" && exit 1",
+    "load-test": "echo \"NOT IMPLEMENTED: k6 load test scripts ship in a later phase. This command intentionally does nothing yet.\" && exit 1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/node": "^22.10.2",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.17.0",
+    "eslint-config-prettier": "^9.1.0",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.19.0",
+    "vitest": "^2.1.8"
+  }
+}
