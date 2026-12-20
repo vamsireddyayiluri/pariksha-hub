@@ -40,7 +40,7 @@ type ApplicantListItem = Pick<
   | 'waiverStatus'
   | 'waiverReason'
 >;
-type PaymentView = { payment: { id: string; applicantId: string; feeType: string; amountPaise: number; status: string; gatewayTransactionId: string | null; createdAt: string; updatedAt: string }; checkoutUrl: string | null };
+type PaymentView = { payment: { id: string; applicantId?: string; feeType: string; amountPaise: number; status: string; gatewayTransactionId: string | null; createdAt: string; updatedAt: string }; checkoutUrl: string | null };
 type ListResponse<T> = { items: T[]; total: number };
 type AllocationRun = { id: string; runKey: string; status: string; assignedCount: number; requestedAt: string; unassignedApplicantIds: string[]; lastError: string | null };
 type AllocationOwn = { allocationRunId: string; applicantId: string; centreId: string; shiftId: string; seatNumber: number; preferenceRank: number; groundFloorSeat: boolean } | null;
@@ -634,7 +634,9 @@ function AdminPayments({ onToast }: { onToast: (message: string) => void }): Rea
     return {
       ...payments,
       applicantById: await loadApplicantDirectory(
-        payments.items.map((item) => item.payment.applicantId),
+        payments.items.flatMap((item) =>
+          item.payment.applicantId ? [item.payment.applicantId] : [],
+        ),
       ),
     };
   }, `payments-${page}-${search}-${status}`);
@@ -645,9 +647,16 @@ function AdminPayments({ onToast }: { onToast: (message: string) => void }): Rea
     </FilterBar>
     {data.loading ? <Skeleton /> : data.error ? <ErrorState message={data.error} onRetry={data.reload} /> : <>
       <DataTable headers={['Candidate', 'Payment', 'Fee', 'Gateway reference', 'Status', 'Created']} rows={data.data?.items ?? []} render={(item) => {
-        const applicant = data.data?.applicantById[item.payment.applicantId];
+        const applicantId = item.payment.applicantId;
+        const applicant = applicantId
+          ? data.data?.applicantById[applicantId]
+          : null;
         return [
-          namedRecord(applicant?.fullName ?? 'Candidate', applicant?.applicantNumber ?? short(item.payment.applicantId, 12)),
+          namedRecord(
+            applicant?.fullName ?? 'Candidate',
+            applicant?.applicantNumber ??
+              (applicantId ? short(applicantId, 12) : 'Reference unavailable'),
+          ),
           <>{item.payment.feeType} payment<small><code>{short(item.payment.id, 12)}</code></small></>,
           formatPaise(item.payment.amountPaise),
           item.payment.gatewayTransactionId ? <code>{short(item.payment.gatewayTransactionId, 12)}</code> : '—',
