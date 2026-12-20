@@ -476,12 +476,25 @@ function formatPaise(value: number): string { return `₹${(value / 100).toLocal
 
 function CandidateAllocation(): ReactNode {
   const user = getDemoUserId('Candidate');
-  const data = useLoad(() => request<AllocationOwn>('allocation', '/allocations/me'), `allocation-${user}`);
+  const data = useLoad(async () => ({
+    allocation: await request<AllocationOwn>('allocation', '/allocations/me'),
+    application: await request<Applicant>('candidate', '/applications/me').catch((error: unknown) => {
+      if (isApiErrorStatus(error, 404)) return null;
+      throw error;
+    }),
+  }), `allocation-${user}`);
   return <>
     <PageHeader eyebrow="Candidate" title="Seat allocation" description="The allocation service only returns the selected candidate's assigned seat." />
-    {data.loading ? <Skeleton /> : data.error ? <ErrorState message={data.error} onRetry={data.reload} /> : data.data ? <section className="detail-card">
-      <StatusBadge tone="success">Allocated</StatusBadge><h2>Seat {data.data.seatNumber}</h2>
-      <dl><div><dt>Centre ID</dt><dd><code>{data.data.centreId}</code></dd></div><div><dt>Shift</dt><dd>{data.data.shiftId}</dd></div><div><dt>Preference rank</dt><dd>{data.data.preferenceRank}</dd></div><div><dt>Ground floor</dt><dd>{data.data.groundFloorSeat ? 'Yes' : 'No'}</dd></div></dl>
+    {data.loading ? <Skeleton /> : data.error ? <ErrorState message={data.error} onRetry={data.reload} /> : data.data?.allocation ? <section className="detail-card">
+      <StatusBadge tone="success">Allocated</StatusBadge>
+      <h2>{data.data.application?.fullName ?? 'Candidate'} — Seat {data.data.allocation.seatNumber}</h2>
+      <dl>
+        <div><dt>Candidate</dt><dd>{data.data.application?.fullName ?? 'Current candidate'}<small><code>{short(data.data.allocation.applicantId, 12)}</code></small></dd></div>
+        <div><dt>Centre</dt><dd>Centre {short(data.data.allocation.centreId, 8)}<small><code>{data.data.allocation.centreId}</code></small></dd></div>
+        <div><dt>Shift</dt><dd>{data.data.allocation.shiftId}</dd></div>
+        <div><dt>Preference rank</dt><dd>{data.data.allocation.preferenceRank}</dd></div>
+        <div><dt>Ground floor</dt><dd>{data.data.allocation.groundFloorSeat ? 'Yes' : 'No'}</dd></div>
+      </dl>
     </section> : <EmptyState message="No seat allocation is available for this candidate." />}
   </>;
 }
@@ -700,12 +713,55 @@ function NumberField({ label, value, onChange, error }: { label: string; value: 
   return <label className="field"><span>{label}</span><input type="number" min="0" value={value} onChange={(e) => onChange(Number(e.target.value))} aria-invalid={Boolean(error)} />{error && <small className="field-error">{error}</small>}</label>;
 }
 function AllocationResult({ run, onClose }: { run: AllocationRun; onClose: () => void }): ReactNode {
-  const data = useLoad(() => request<{ runId: string; assignments: Array<{ applicantId: string; centreId: string; shiftId: string; seatNumber: number; preferenceRank: number; groundFloorSeat: boolean }> }>('allocation', `/allocations/${run.id}/result`).catch((error: unknown) => {
-    if (isApiErrorStatus(error, 404)) return null;
-    throw error;
-  }), `result-${run.id}`);
+  type Assignment = {
+    applicantId: string; centreId: string; shiftId: string; seatNumber: number;
+    preferenceRank: number; groundFloorSeat: boolean;
+  };
+  const data = useLoad(async () => {
+    const result = await request<{ runId: string; assignments: Assignment[] }>(
+      'allocation',
+      `/allocations/${run.id}/result`,
+    ).catch((error: unknown) => {
+      if (isApiErrorStatus(error, 404)) return null;
+      throw error;
+    });
+    if (!result) return null;
+    const applicants = await Promise.all(result.assignments.map(async (assignment) => {
+      try {
+        const applicant = await request<Applicant>(
+          'candidate',
+          `/admin/applicants/${assignment.applicantId}`,
+        );
+        return [assignment.applicantId, applicant] as const;
+      } catch (error) {
+        if (isApiErrorStatus(error, 404)) return [assignment.applicantId, null] as const;
+        throw error;
+      }
+    }));
+    return {
+      ...result,
+      applicantById: Object.fromEntries(applicants),
+    };
+  }, `result-${run.id}`);
   return <section className="panel detail-modal"><div className="section-heading"><div><h2>Allocation result</h2><p>{run.runKey}</p></div><button className="button-secondary" onClick={onClose}>Close</button></div>
-    {run.lastError && <ErrorState message={run.lastError} />}{data.loading ? <Skeleton /> : data.data ? <DataTable headers={['Applicant', 'Seat', 'Centre', 'Shift', 'Preference', 'Accessible']} rows={data.data.assignments} render={(a) => [<code>{short(a.applicantId)}</code>, a.seatNumber, <code>{short(a.centreId)}</code>, a.shiftId, a.preferenceRank, a.groundFloorSeat ? 'Yes' : 'No']} /> : <EmptyState message="A completed result is not available yet." />}
+    {run.lastError && <ErrorState message={run.lastError} />}
+    {data.loading ? <Skeleton /> : data.error ? <ErrorState message={data.error} onRetry={data.reload} /> : data.data ? (
+      <DataTable
+        headers={['Applicant', 'Seat', 'Centre', 'Shift', 'Preference', 'Accessible']}
+        rows={data.data.assignments}
+        render={(assignment) => {
+          const applicant = data.data?.applicantById[assignment.applicantId];
+          return [
+            <><strong>{applicant?.fullName ?? 'Applicant'}</strong><small>{applicant?.applicantNumber ?? short(assignment.applicantId, 12)}</small></>,
+            assignment.seatNumber,
+            <>Centre {short(assignment.centreId, 8)}<small><code>{assignment.centreId}</code></small></>,
+            assignment.shiftId,
+            assignment.preferenceRank,
+            assignment.groundFloorSeat ? 'Yes' : 'No',
+          ];
+        }}
+      />
+    ) : <EmptyState message="A completed result is not available yet." />}
   </section>;
 }
 
