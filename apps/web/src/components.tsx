@@ -151,13 +151,14 @@ export function ConfirmDialog({ open, title, children, confirmLabel, pending, er
 }
 
 export function DataTable<T>({ headers, rows, render, empty }: {
-  headers: string[]; rows: T[]; render: (row: T) => ReactNode[]; empty?: string;
+  headers: string[]; rows?: T[] | null; render: (row: T) => ReactNode[]; empty?: string;
 }): ReactNode {
-  if (rows.length === 0) return <EmptyState message={empty ?? 'No records found.'} />;
+  const records = rows ?? [];
+  if (records.length === 0) return <EmptyState message={empty ?? 'No records found.'} />;
   return (
     <div className="table-wrap">
       <table><thead><tr>{headers.map((header) => <th key={header}>{header}</th>)}</tr></thead>
-      <tbody>{rows.map((row, index) => <tr key={index}>{render(row).map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table>
+      <tbody>{records.map((row, index) => <tr key={index}>{render(row).map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table>
     </div>
   );
 }
