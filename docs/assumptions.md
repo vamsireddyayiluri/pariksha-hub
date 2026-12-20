@@ -115,3 +115,79 @@ guess.
 - **Decision**: TBD
 - **Reason**: TBD
 - **Affected scenarios**: 1, 9
+
+### A-010: Which standard-deviation definition is used for normalisation?
+- **Options**: population standard deviation / sample standard deviation.
+- **Decision**: Use population standard deviation for the exact scored-candidate population recorded by each normalisation run.
+- **Reason**: The complete scored population is available to the run, so a sample estimate is unnecessary. Population statistics also make the calculation deterministic from the versioned run inputs.
+- **Affected scenarios**: 10, 14, 18
+
+### A-011: How is a shift normalised when every scored candidate has the same raw mark?
+- **Options**: reject the run / assign the overall mean to every candidate in the zero-variance shift / assign the raw mark unchanged.
+- **Decision**: Assign the overall mean to every candidate in that shift.
+- **Reason**: The formula's division by a zero shift standard deviation is undefined. Mapping the zero-deviation group to the overall mean avoids an unbounded or invented z-score and preserves a finite, deterministic result.
+- **Affected scenarios**: 10, 14, 18
+
+### A-012: How are scanning-hub payload chunks interpreted after upload?
+- **Options**: opaque binary stream with a separate parser / NDJSON records
+  carrying one sheet image per line / a fixed binary container format.
+- **Decision**: The assembled upload is NDJSON; each line carries a candidate
+  UUID, SHA-256 content hash and base64-encoded sheet image.
+- **Reason**: It keeps resumable chunk boundaries independent of sheet
+  boundaries, permits streaming validation, and avoids a new binary format or
+  dependency for the local implementation.
+- **Affected scenarios**: 7, 8, 16
+
+### A-013: What content is used for the locally generated admit card?
+- **Options**: a full visual PDF template with third-party rendering / a valid
+  deterministic PDF with the required candidate and verification fields.
+- **Decision**: Generate a deterministic valid PDF containing the supplied
+  candidate, centre, shift and verification-token fields, without a photo
+  renderer or new PDF dependency.
+- **Reason**: The required failure-recovery and idempotency behavior can be
+  implemented and audited without making document rendering a new infrastructure
+  dependency.
+- **Affected scenarios**: 4, 5, 6, 8
+
+### A-014: When does a revised answer key become authoritative?
+- **Options**: promote immediately when the revision is accepted / promote
+  only after every affected sheet is re-scored and normalized / never promote
+  automatically.
+- **Decision**: A revised key is stored as `PROVISIONAL` until its rescore job
+  completes; completion atomically supersedes the old key and promotes the
+  new one to `FINAL`.
+- **Reason**: This prevents a failure halfway through re-scoring from exposing
+  a new authoritative key against a partially updated population.
+- **Affected scenarios**: 10, 11, 12, 14
+
+### A-015: How does scanned-image input become machine-readable answers?
+- **Options**: implement OCR in this batch / require an external OCR producer /
+  accept optional extracted answers in the scanning manifest and quarantine
+  image-only sheets until OCR supplies them.
+- **Decision**: Scanning events carry optional deterministic answers. Image-only
+  sheets are durably retained as `PENDING_ANSWERS`; no answer is fabricated.
+  Once OCR answers are supplied, the normal scoring job can be queued.
+- **Reason**: OCR is a separate workload and dependency. Retaining a recoverable
+  intake record closes the event-delivery gap without falsely claiming image
+  decoding exists.
+- **Affected scenarios**: 7, 8, 10, 16
+
+### A-016: How are scanning operators bound to hubs?
+- **Options**: one local hub named after the demo user / a separate persisted
+  operator-hub mapping / either convention.
+- **Decision**: `hubId === operator userId` is auto-provisioned for the demo;
+  persisted operator-hub links also authorize explicitly mapped hubs.
+- **Reason**: This keeps local identity simple while retaining a real ownership
+  table for non-demo mappings.
+- **Affected scenarios**: 7
+
+### A-017: Which applicant fields belong in administrative list responses?
+- **Options**: return the full applicant record / return only fields displayed
+  or filtered by the current admin screens / fetch detail per row.
+- **Decision**: Applicant and waiver list endpoints return a minimal DTO containing
+  identity, application/waiver status, district preferences and accessibility
+  flags. Full personal data is available only from the separate ExamAdmin detail
+  endpoint when a future workflow genuinely needs it.
+- **Reason**: This avoids routine PII exposure while retaining the fields needed
+  for current admin filtering and review without forcing per-row detail calls.
+- **Affected scenarios**: 2, 3, 4, 10

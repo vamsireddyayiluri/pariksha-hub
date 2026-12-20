@@ -1,0 +1,555 @@
+openapi: 3.1.0
+info:
+  title: ParikshaHub Priority Scenarios
+  version: 0.2.0
+  description: APIs for scenarios 1, 2, 4, 7 and 10.
+servers:
+  - url: http://localhost:4002
+    description: Payment service
+paths:
+  /applications:
+    post:
+      operationId: createApplication
+      summary: Create the candidate's draft application
+      servers: [{ url: http://localhost:4001 }]
+      responses:
+        '201': { description: Draft application created }
+        '401': { description: Missing demo identity }
+        '403': { description: Role is not Candidate }
+  /applications/me:
+    get:
+      operationId: getOwnApplication
+      summary: Get the authenticated candidate application
+      servers: [{ url: http://localhost:4001 }]
+      responses:
+        '200': { description: Candidate application }
+        '404': { description: Application not found }
+    patch:
+      operationId: updateOwnApplication
+      summary: Update candidate details, preferences and accessibility
+      servers: [{ url: http://localhost:4001 }]
+      responses:
+        '200': { description: Updated application }
+  /applications/me/submit:
+    post:
+      operationId: submitApplication
+      summary: Submit the draft application
+      servers: [{ url: http://localhost:4001 }]
+      responses:
+        '200': { description: Application submitted }
+  /applications/me/waiver:
+    post:
+      operationId: requestFeeWaiver
+      summary: Request a full fee waiver
+      servers: [{ url: http://localhost:4001 }]
+      responses:
+        '202': { description: Waiver request recorded }
+  /applications/me/payment-summary:
+    get:
+      operationId: getCandidatePaymentSummary
+      summary: Get candidate-owned waiver/payment requirement summary
+      servers: [{ url: http://localhost:4001 }]
+      responses:
+        '200': { description: Candidate payment summary }
+  /applications/me/summary:
+    get:
+      operationId: getCandidateSummary
+      summary: Get candidate application and payment requirement summary
+      servers: [{ url: http://localhost:4001 }]
+      responses:
+        '200': { description: Combined candidate summary }
+  /admin/allocation-population:
+    get:
+      operationId: listAllocationPopulation
+      summary: Get the complete PII-minimized submitted applicant population
+      description: Allocation service consumes all server pages; UI does not aggregate applicant records.
+      servers: [{ url: http://localhost:4001 }]
+      responses:
+        '200': { description: Paged minimal allocation population }
+  /admin/waivers/{applicantId}/approve:
+    post:
+      operationId: approveFeeWaiver
+      summary: Approve a pending fee waiver and emit the existing v1 event
+      servers: [{ url: http://localhost:4001 }]
+      responses:
+        '200': { description: Approved waiver }
+  /admin/waivers/{applicantId}/reject:
+    post:
+      operationId: rejectFeeWaiver
+      summary: Reject a pending fee waiver
+      servers: [{ url: http://localhost:4001 }]
+      responses:
+        '200': { description: Rejected waiver }
+  /admin/applicants:
+    get:
+      operationId: listApplicants
+      summary: List authorized applicants
+      description: Returns a PII-minimized list DTO; personal contact and review-actor fields are excluded.
+      servers:
+        - url: http://localhost:4001
+      responses:
+        '200':
+          description: Paged applicant list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        applicantNumber: { type: string }
+                        fullName: { type: [string, 'null'] }
+                        examCode: { type: [string, 'null'] }
+                        applicationStatus: { type: string, enum: [DRAFT, SUBMITTED] }
+                        homeDistrict: { type: [string, 'null'] }
+                        districtPreferences:
+                          { type: array, minItems: 3, maxItems: 3, items: { type: string } }
+                        hasAccessibilityNeeds: { type: boolean }
+                        requiresGroundFloorSeat: { type: boolean }
+                        requiresScribe: { type: boolean }
+                        waiverStatus:
+                          { type: string, enum: [NOT_REQUESTED, PENDING, APPROVED, REJECTED] }
+                        waiverReason: { type: [string, 'null'] }
+        '401':
+          description: Missing or invalid demo identity
+        '403':
+          description: Caller is not an ExamAdmin
+  /admin/applicants/{applicantId}:
+    get:
+      operationId: getApplicantForAdmin
+      summary: Get authorized applicant detail
+      description: ExamAdmin-only endpoint for full personal application detail when a workflow genuinely requires it.
+      servers:
+        - url: http://localhost:4001
+      parameters:
+        - in: path
+          name: applicantId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Full applicant detail
+        '401':
+          description: Missing or invalid demo identity
+        '403':
+          description: Caller is not an ExamAdmin
+        '404':
+          description: Applicant not found
+  /admin/waivers:
+    get:
+      operationId: listWaivers
+      summary: List authorized waiver requests
+      description: Returns the same PII-minimized Applicant list DTO with pending waiver records by default.
+      servers:
+        - url: http://localhost:4001
+      responses:
+        '200':
+          description: Paged minimal waiver list
+        '401':
+          description: Missing or invalid demo identity
+        '403':
+          description: Caller is not an ExamAdmin
+  /allocations:
+    post:
+      operationId: createAllocationRun
+      summary: Create an idempotent deterministic allocation run
+      servers:
+        - url: http://localhost:4003
+      responses:
+        '202':
+          description: Allocation job queued
+  /allocations/from-applications:
+    post:
+      operationId: createApplicationBackedAllocationRun
+      summary: Start allocation from the complete submitted applicant population
+      description: Allocation service fetches all candidate-service pages internally and preserves correlation/role.
+      servers: [{ url: http://localhost:4003 }]
+      responses:
+        '202': { description: Application-backed allocation job queued }
+  /allocations/me:
+    get:
+      operationId: getOwnAllocation
+      summary: Get the authenticated candidate's current allocation
+      servers: [{ url: http://localhost:4003 }]
+      responses:
+        '200': { description: Candidate assignment or null }
+  /allocations/assignments:
+    get:
+      operationId: listAssignments
+      summary: List authorized centre and shift assignment records
+      servers: [{ url: http://localhost:4003 }]
+      responses:
+        '200': { description: Filtered assignments }
+  /allocations/{allocationRunId}:
+    get:
+      operationId: getAllocationRun
+      summary: Get allocation run status
+      servers:
+        - url: http://localhost:4003
+      responses:
+        '200':
+          description: Run state
+  /admit-cards/jobs:
+    post:
+      operationId: enqueueAdmitCard
+      summary: Queue an urgent or bulk versioned admit-card job
+      servers:
+        - url: http://localhost:4004
+      responses:
+        '202':
+          description: Durable admit-card job
+    get:
+      operationId: listAdmitCardJobs
+      summary: List paged admit-card generation jobs
+      servers: [{ url: http://localhost:4004 }]
+      responses:
+        '200': { description: Paged jobs }
+  /admit-cards/cards:
+    get:
+      operationId: listAdmitCards
+      summary: List paged generated cards
+      servers: [{ url: http://localhost:4004 }]
+      responses:
+        '200': { description: Paged cards }
+  /admit-cards/me/jobs:
+    get:
+      operationId: listOwnAdmitCardJobs
+      summary: List candidate-owned admit-card jobs
+      servers: [{ url: http://localhost:4004 }]
+      responses:
+        '200': { description: Candidate jobs }
+  /admit-cards/me/cards:
+    get:
+      operationId: listOwnAdmitCards
+      summary: List candidate-owned cards
+      servers: [{ url: http://localhost:4004 }]
+      responses:
+        '200': { description: Candidate cards }
+  /admit-cards/me/status:
+    get:
+      operationId: getOwnAdmitCardStatus
+      summary: Get candidate-owned current card status
+      servers: [{ url: http://localhost:4004 }]
+      responses:
+        '200': { description: Current status }
+  /admit-cards/cards/{cardId}/download:
+    get:
+      operationId: downloadAdmitCard
+      summary: Download the latest valid authorized PDF
+      servers: [{ url: http://localhost:4004 }]
+      responses:
+        '200':
+          description: PDF stream
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '403': { description: Card is not candidate-owned or is not the latest valid version }
+  /admit-cards/jobs/{jobId}:
+    get:
+      operationId: getAdmitCardJob
+      summary: Get admit-card generation status
+      servers:
+        - url: http://localhost:4004
+      responses:
+        '200':
+          description: Job state
+  /admit-cards/verify/{token}:
+    get:
+      operationId: verifyAdmitCard
+      summary: Check whether the QR verification token is currently valid
+      servers:
+        - url: http://localhost:4004
+      responses:
+        '200':
+          description: Current validity and safe object-reference state
+        '404':
+          description: Unknown or invalid token
+  /scanning/batches:
+    get:
+      operationId: listScanningBatches
+      summary: List scanning batches
+      description: ScanOperator is restricted to the principal's own hub or an explicit mapping; ExamAdmin can list all hubs.
+      servers:
+        - url: http://localhost:4005
+      responses:
+        '200':
+          description: Paged owned batch list
+        '403':
+          description: Requested hub is not owned or mapped to the operator
+    post:
+      operationId: createScanningBatch
+      summary: Create or resume a checksummed upload manifest
+      description: ScanOperator may create only for its principal-matching or explicitly mapped hub; ExamAdmin may create any hub.
+      servers:
+        - url: http://localhost:4005
+      responses:
+        '200':
+          description: Batch and upload progress
+        '403':
+          description: Hub is not owned by the operator
+  /scanning/batches/{batchId}:
+    get:
+      operationId: getScanningBatch
+      summary: Get resumable chunk progress
+      description: Validates that the principal owns or maps to the batch hub; ExamAdmin can inspect all.
+      servers:
+        - url: http://localhost:4005
+      responses:
+        '200':
+          description: Verified batch progress
+        '403':
+          description: Batch belongs to another hub
+  /scanning/batches/{batchId}/chunks:
+    put:
+      operationId: uploadScanningChunk
+      summary: Upload or re-submit a checksummed chunk
+      servers:
+        - url: http://localhost:4005
+      responses:
+        '200':
+          description: Chunk and batch progress
+  /scanning/batches/{batchId}/complete:
+    post:
+      operationId: completeScanningBatch
+      summary: Queue validated chunk assembly
+      servers:
+        - url: http://localhost:4005
+      responses:
+        '202':
+          description: Assembly queued
+  /scoring/revised-keys:
+    post:
+      operationId: createRevisedKey
+      summary: Publish a provisional key revision and queue complete re-scoring
+      servers:
+        - url: http://localhost:4006
+      responses:
+        '202':
+          description: Revision and durable rescore job
+  /scoring/final-keys:
+    get:
+      operationId: listFinalKeys
+      summary: List final answer keys currently eligible for a revised-key run
+      servers:
+        - url: http://localhost:4006
+      responses:
+        '200':
+          description: Final keys with their current questions
+  /scoring/rescore-jobs/{jobId}:
+    get:
+      operationId: getRescoreJob
+      summary: Get re-score and normalization barrier progress
+      servers:
+        - url: http://localhost:4006
+      responses:
+        '200':
+          description: Durable rescore job state
+  /scoring/rescore-jobs:
+    get:
+      operationId: listRescoreJobs
+      summary: List paged rescore jobs
+      servers: [{ url: http://localhost:4006 }]
+      responses:
+        '200': { description: Paged jobs }
+  /scoring/scores:
+    get:
+      operationId: listScores
+      summary: List authorized persisted score versions
+      servers: [{ url: http://localhost:4006 }]
+      responses:
+        '200': { description: Paged score versions }
+  /scoring/scores/{sheetId}/candidate:
+    patch:
+      operationId: associateCandidateScore
+      summary: Associate a score sheet with its verified scanning-event candidate link
+      servers: [{ url: http://localhost:4006 }]
+      responses:
+        '200': { description: Candidate-linked score versions }
+        '409': { description: Candidate does not match the persisted scan link }
+  /scoring/scores/{sheetId}/revisions:
+    get:
+      operationId: listScoreRevisions
+      summary: List authorized score revisions for one sheet
+      servers: [{ url: http://localhost:4006 }]
+      responses:
+        '200': { description: Score revision records }
+  /scoring/scores/{sheetId}/changes:
+    get:
+      operationId: listScoreChanges
+      summary: List mark-change explanations for one sheet
+      servers: [{ url: http://localhost:4006 }]
+      responses:
+        '200': { description: Mark-change explanations }
+  /scoring/me/scores:
+    get:
+      operationId: listOwnScores
+      summary: List authenticated candidate-owned score versions
+      servers: [{ url: http://localhost:4006 }]
+      responses:
+        '200': { description: Candidate-safe score DTOs }
+  /scoring/me/changes:
+    get:
+      operationId: listOwnScoreChanges
+      summary: List authenticated candidate-owned mark-change explanations
+      servers: [{ url: http://localhost:4006 }]
+      responses:
+        '200': { description: Candidate-safe explanations }
+  /payments/me:
+    get:
+      operationId: listOwnPayments
+      summary: List authenticated candidate-owned payment records
+      servers: [{ url: http://localhost:4002 }]
+      responses:
+        '200': { description: Candidate payments }
+  /payments:
+    get:
+      operationId: listPayments
+      summary: List/search/filter payment records
+      servers: [{ url: http://localhost:4002 }]
+      responses:
+        '200': { description: Paged payments }
+  /payments/exam-fee:
+    post:
+      operationId: createOrGetExamFeePayment
+      summary: Create or retrieve the applicant's unique exam-fee payment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [applicantId]
+              properties:
+                applicantId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Existing or newly initialized payment; gateway session may be null for an already settled payment
+        '400':
+          description: Invalid request
+        '502':
+          description: Payment gateway unavailable
+  /payments/{paymentId}:
+    get:
+      operationId: getExamFeePayment
+      summary: Get the payment state
+      parameters:
+        - in: path
+          name: paymentId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Payment state
+        '404':
+          description: Payment not found
+  /payments/gateway/callback:
+    post:
+      operationId: reconcileGatewayCallback
+      summary: Reconcile a callback against the gateway status query
+      description: The queried gateway status is authoritative; callback/query disagreement is persisted for audit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentId, gatewayTransactionId, status, createdAt]
+              properties:
+                paymentId:
+                  type: string
+                  format: uuid
+                gatewayTransactionId:
+                  type: string
+                status:
+                  type: string
+                  enum: [PENDING, SUCCEEDED, FAILED]
+                createdAt:
+                  type: string
+                  format: date-time
+      responses:
+        '200':
+          description: Reconciled payment
+        '400':
+          description: Invalid callback
+        '404':
+          description: Payment not found
+        '502':
+          description: Payment gateway status query unavailable
+  /transactions:
+    post:
+      operationId: simulatorCreateTransaction
+      summary: Simulator-only idempotent gateway transaction creation
+      servers:
+        - url: http://localhost:4010
+      parameters:
+        - in: header
+          name: idempotency-key
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentId, amountPaise, callbackUrl]
+              properties:
+                paymentId:
+                  type: string
+                  format: uuid
+                amountPaise:
+                  type: integer
+                  minimum: 1
+                callbackUrl:
+                  type: string
+                  format: uri
+      responses:
+        '201':
+          description: Accepted transaction
+        '400':
+          description: Invalid request or idempotency key
+        '504':
+          description: Accepted transaction whose create response timed out
+  /transactions/{gatewayTransactionId}:
+    get:
+      operationId: simulatorQueryTransaction
+      summary: Simulator status-query endpoint
+      servers:
+        - url: http://localhost:4010
+      parameters:
+        - in: path
+          name: gatewayTransactionId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Authoritative simulator status
+        '404':
+          description: Unknown transaction
+  /checkout/{gatewayTransactionId}:
+    get:
+      operationId: simulatorCheckoutStatus
+      summary: Simulator-only checkout status page
+      servers:
+        - url: http://localhost:4010
+      parameters:
+        - in: path
+          name: gatewayTransactionId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Configured simulator payment status
+        '404':
+          description: Unknown transaction
