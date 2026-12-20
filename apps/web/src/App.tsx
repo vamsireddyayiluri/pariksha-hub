@@ -40,7 +40,7 @@ type ApplicantListItem = Pick<
   | 'waiverStatus'
   | 'waiverReason'
 >;
-type PaymentView = { payment: { id: string; feeType: string; amountPaise: number; status: string; gatewayTransactionId: string | null; createdAt: string; updatedAt: string }; checkoutUrl: string | null };
+type PaymentView = { payment: { id: string; applicantId: string; feeType: string; amountPaise: number; status: string; gatewayTransactionId: string | null; createdAt: string; updatedAt: string }; checkoutUrl: string | null };
 type ListResponse<T> = { items: T[]; total: number };
 type AllocationRun = { id: string; runKey: string; status: string; assignedCount: number; requestedAt: string; unassignedApplicantIds: string[]; lastError: string | null };
 type AllocationOwn = { allocationRunId: string; applicantId: string; centreId: string; shiftId: string; seatNumber: number; preferenceRank: number; groundFloorSeat: boolean } | null;
@@ -49,7 +49,7 @@ type AdmitCard = { id: string; candidateId: string; version: number; status: str
 type FinalKey = { shiftId: string; version: number; questionCount: number; questions: Question[] };
 type Question = { questionNumber: number; status: 'ACTIVE' | 'DROPPED'; correctOptions: string[] };
 type RescoreJob = { id: string; shiftId: string; status: string; targetItemCount: number; processedItemCount: number; normalizedItemCount: number; reason: string; sourceAnswerKeyVersion: number; targetAnswerKeyVersion: number; failureReason: string | null };
-type Score = { id: string; sheetId: string; shiftId: string; answerKeyVersion: number; normalizationVersion: number; rawMarkQuarter: number; normalizedMark: string; wrongAnswers: number };
+type Score = { id: string; sheetId: string; candidateId: string | null; shiftId: string; answerKeyVersion: number; normalizationVersion: number; rawMarkQuarter: number; normalizedMark: string; wrongAnswers: number };
 type CandidateScore = {
   id: string; shiftId: string; answerKeyVersion: number; normalizationVersion: number;
   normalizationRunId: string; rawMarkQuarter: number; normalizedMark: string;
@@ -134,6 +134,35 @@ function query(values: Record<string, string | number | undefined>): string {
   return text ? `?${text}` : '';
 }
 function short(value: string, size = 8): string { return value.length > size ? `${value.slice(0, size)}…` : value; }
+function batchContext(batch: Batch): { exam: string; district: string; shift: string } {
+  const [exam, district, shift] = batch.batchKey.split('|');
+  return {
+    exam: exam || 'Examination',
+    district: district || '—',
+    shift: shift || '—',
+  };
+}
+function hubLabel(hubId: string): string {
+  return hubId.startsWith('demo-') ? 'Demo scanning hub' : `Hub ${short(hubId, 10)}`;
+}
+function namedRecord(name: string, reference: string): ReactNode {
+  return <><strong>{name}</strong><small><code>{reference}</code></small></>;
+}
+
+async function loadApplicantDirectory(
+  ids: readonly string[],
+): Promise<Record<string, ApplicantListItem | null>> {
+  const uniqueIds = [...new Set(ids.filter(Boolean))];
+  const entries = await Promise.all(uniqueIds.map(async (id) => {
+    try {
+      return [id, await request<Applicant>('candidate', `/admin/applicants/${id}`)] as const;
+    } catch (error) {
+      if (isApiErrorStatus(error, 404)) return [id, null] as const;
+      throw error;
+    }
+  }));
+  return Object.fromEntries(entries);
+}
 function pageFromHash(): Page {
   const value = window.location.hash.slice(1);
   if (!value) return 'dashboard';
@@ -458,7 +487,7 @@ function CandidatePayment({ onToast }: { onToast: (message: string) => void }): 
         <div className="section-heading"><div><h2>Exam fee</h2><p>Fee from the current backend payment record. New demo fee requests use ₹500.</p></div>
           <button className="button-primary" disabled={pending || data.data.application.applicationStatus !== 'SUBMITTED'} onClick={() => setPayConfirm(true)}>Create / safely retry ₹500 payment</button>
         </div>
-        {data.data.payments.length ? <DataTable headers={['Payment', 'Amount', 'Gateway', 'Status', 'Updated']} rows={data.data.payments} render={(item) => [<code>{short(item.payment.id, 12)}</code>, formatPaise(item.payment.amountPaise), item.payment.gatewayTransactionId ? <code>{short(item.payment.gatewayTransactionId, 10)}</code> : '—', <StatusBadge>{item.payment.status}</StatusBadge>, new Date(item.payment.updatedAt).toLocaleString()]} /> : <EmptyState message="No payment has been created for this candidate." />}
+        {data.data.payments.length ? <DataTable headers={['Payment', 'Amount', 'Gateway reference', 'Status', 'Updated']} rows={data.data.payments} render={(item) => [<>{item.payment.feeType} payment<small><code>{short(item.payment.id, 12)}</code></small></>, formatPaise(item.payment.amountPaise), item.payment.gatewayTransactionId ? <code>{short(item.payment.gatewayTransactionId, 10)}</code> : '—', <StatusBadge>{item.payment.status}</StatusBadge>, new Date(item.payment.updatedAt).toLocaleString()]} /> : <EmptyState message="No payment has been created for this candidate." />}
       </section>
       <section className="panel">
         <h2>Fee waiver</h2><p className="muted">Status is read from the application service. Approval is performed by an exam administrator.</p>
@@ -596,14 +625,36 @@ function AdminDashboard({ onNavigate }: { onNavigate: (page: string) => void }):
 
 function AdminPayments({ onToast }: { onToast: (message: string) => void }): ReactNode {
   const [page, setPage] = useState(1); const [search, setSearch] = useState(''); const [status, setStatus] = useState('');
-  const data = useLoad(() => list<PaymentView>('payment', '/payments', query({ page, pageSize: 20, search, status: status || undefined })), `payments-${page}-${search}-${status}`);
+  const data = useLoad(async () => {
+    const payments = await list<PaymentView>(
+      'payment',
+      '/payments',
+      query({ page, pageSize: 20, search, status: status || undefined }),
+    );
+    return {
+      ...payments,
+      applicantById: await loadApplicantDirectory(
+        payments.items.map((item) => item.payment.applicantId),
+      ),
+    };
+  }, `payments-${page}-${search}-${status}`);
   return <>
     <PageHeader eyebrow="Exam administration" title="Payments" description="Search and filter real payment records from the payment service." actions={<button className="button-secondary" onClick={() => { data.reload(); onToast('Payments refreshed.'); }}>Refresh</button>} />
     <FilterBar search={search} onSearch={(value) => { setSearch(value); setPage(1); }} placeholder="Search ID or gateway reference">
       <select aria-label="Payment status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">All statuses</option>{['PENDING', 'SUCCEEDED', 'FAILED', 'WAIVED', 'REFUNDED'].map((value) => <option key={value}>{value}</option>)}</select>
     </FilterBar>
     {data.loading ? <Skeleton /> : data.error ? <ErrorState message={data.error} onRetry={data.reload} /> : <>
-      <DataTable headers={['Payment', 'Fee type', 'Amount', 'Gateway reference', 'Status', 'Created']} rows={data.data?.items ?? []} render={(item) => [<code>{short(item.payment.id, 12)}</code>, item.payment.feeType, formatPaise(item.payment.amountPaise), item.payment.gatewayTransactionId ? <code>{short(item.payment.gatewayTransactionId, 12)}</code> : '—', <StatusBadge>{item.payment.status}</StatusBadge>, new Date(item.payment.createdAt).toLocaleString()]} />
+      <DataTable headers={['Candidate', 'Payment', 'Fee', 'Gateway reference', 'Status', 'Created']} rows={data.data?.items ?? []} render={(item) => {
+        const applicant = data.data?.applicantById[item.payment.applicantId];
+        return [
+          namedRecord(applicant?.fullName ?? 'Candidate', applicant?.applicantNumber ?? short(item.payment.applicantId, 12)),
+          <>{item.payment.feeType} payment<small><code>{short(item.payment.id, 12)}</code></small></>,
+          formatPaise(item.payment.amountPaise),
+          item.payment.gatewayTransactionId ? <code>{short(item.payment.gatewayTransactionId, 12)}</code> : '—',
+          <StatusBadge>{item.payment.status}</StatusBadge>,
+          new Date(item.payment.createdAt).toLocaleString(),
+        ];
+      }} />
       <Pager page={page} pageSize={20} total={data.data?.total ?? 0} onPage={setPage} />
     </>}
   </>;
@@ -702,7 +753,12 @@ function AdminAllocation({ onToast }: { onToast: (message: string) => void }): R
       </div>
     </section>
     <FilterBar search="" onSearch={() => undefined} placeholder="No run-key search entered"><select aria-label="Allocation status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">All statuses</option>{['PENDING', 'RUNNING', 'COMPLETED', 'FAILED'].map((x) => <option key={x}>{x}</option>)}</select></FilterBar>
-    {runs.loading ? <Skeleton /> : runs.error ? <ErrorState message={runs.error} onRetry={runs.reload} /> : <DataTable headers={['Run', 'Status', 'Assigned', 'Unassigned', 'Requested', 'Results']} rows={runs.data?.items ?? []} render={(run) => [<code>{short(run.id, 12)}</code>, <StatusBadge>{run.status}</StatusBadge>, run.assignedCount, run.unassignedApplicantIds.length, new Date(run.requestedAt).toLocaleString(), <button className="button-secondary" onClick={() => setSelectedRun(run)}>Inspect</button>]} />}
+    {runs.loading ? <Skeleton /> : runs.error ? <ErrorState message={runs.error} onRetry={runs.reload} /> : <DataTable headers={['Run', 'Status', 'Assigned', 'Unassigned', 'Requested', 'Results']} rows={runs.data?.items ?? []} render={(run) => [
+      <><strong>Allocation run</strong><small>{new Date(run.requestedAt).toLocaleString()} · <code>{short(run.id, 8)}</code></small></>,
+      <StatusBadge>{run.status}</StatusBadge>, run.assignedCount, run.unassignedApplicantIds.length,
+      new Date(run.requestedAt).toLocaleString(),
+      <button className="button-secondary" onClick={() => setSelectedRun(run)}>Inspect</button>,
+    ]} />}
     <Pager page={page} pageSize={20} total={runs.data?.total ?? 0} onPage={setPage} />
     {selectedRun && <AllocationResult run={selectedRun} onClose={() => setSelectedRun(null)} />}
     {error && <ErrorState message={error} />}
@@ -768,14 +824,34 @@ function AllocationResult({ run, onClose }: { run: AllocationRun; onClose: () =>
 function AdminAdmitCards({ onToast }: { onToast: (message: string) => void }): ReactNode {
   const [page, setPage] = useState(1); const [status, setStatus] = useState('');
   const jobs = useLoad(
-    () => list<AdmitJob>('admitCards', '/admit-cards/jobs', query({ page, pageSize: 15, status: status || undefined })),
+    async () => {
+      const result = await list<AdmitJob>(
+        'admitCards',
+        '/admit-cards/jobs',
+        query({ page, pageSize: 15, status: status || undefined }),
+      );
+      return {
+        ...result,
+        applicantById: await loadApplicantDirectory(result.items.map((job) => job.candidateId)),
+      };
+    },
     `admin-jobs-${page}-${status}`,
     {
       intervalMs: 5000,
       while: (data) => data?.items.some((job) => ['QUEUED', 'GENERATING'].includes(job.status)) ?? false,
     },
   );
-  const cards = useLoad(() => list<AdmitCard>('admitCards', '/admit-cards/cards', '?page=1&pageSize=50'), 'admin-cards');
+  const cards = useLoad(async () => {
+    const result = await list<AdmitCard>(
+      'admitCards',
+      '/admit-cards/cards',
+      '?page=1&pageSize=50',
+    );
+    return {
+      ...result,
+      applicantById: await loadApplicantDirectory(result.items.map((card) => card.candidateId)),
+    };
+  }, 'admin-cards');
   const [form, setForm] = useState({ candidateId: '', version: 1, queueIntent: 'BULK', candidateName: '', rollNumber: '', examName: '', examDate: '', centreName: '', centreAddress: '', shiftLabel: '' });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false); const [confirm, setConfirm] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -815,12 +891,32 @@ function AdminAdmitCards({ onToast }: { onToast: (message: string) => void }): R
       </div>
     </section>
     <section className="panel"><h2>Generation jobs</h2><FilterBar search="" onSearch={() => undefined} placeholder=""><select aria-label="Job status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">All statuses</option>{['QUEUED', 'GENERATING', 'READY', 'FAILED'].map((s) => <option key={s}>{s}</option>)}</select></FilterBar>
-      {jobs.loading ? <Skeleton /> : jobs.error ? <ErrorState message={jobs.error} onRetry={jobs.reload} /> : <DataTable headers={['Job', 'Candidate', 'Version', 'Intent', 'Status', 'Error']} rows={jobs.data?.items ?? []} render={(job) => [<code>{short(job.id)}</code>, <code>{short(job.candidateId)}</code>, job.version, job.queueIntent, <StatusBadge>{job.status}</StatusBadge>, job.lastError ?? '—']} />}
+      {jobs.loading ? <Skeleton /> : jobs.error ? <ErrorState message={jobs.error} onRetry={jobs.reload} /> : <DataTable headers={['Job', 'Candidate', 'Version', 'Intent', 'Status', 'Error']} rows={jobs.data?.items ?? []} render={(job) => {
+        const applicant = jobs.data?.applicantById[job.candidateId];
+        return [
+          <>Admit-card job<small><code>{short(job.id)}</code></small></>,
+          namedRecord(applicant?.fullName ?? 'Candidate', applicant?.applicantNumber ?? short(job.candidateId, 12)),
+          `v${job.version}`,
+          job.queueIntent,
+          <StatusBadge>{job.status}</StatusBadge>,
+          job.lastError ?? '—',
+        ];
+      }} />}
       <Pager page={page} pageSize={15} total={jobs.data?.total ?? 0} onPage={setPage} />
     </section>
-    <section className="panel"><h2>Cards</h2>{cards.loading ? <Skeleton /> : cards.error ? <ErrorState message={cards.error} onRetry={cards.reload} /> : <DataTable headers={['Card', 'Candidate', 'Version', 'Status', 'Generated', 'Download']} rows={cards.data?.items ?? []} render={(card) => [<code>{short(card.id)}</code>, <code>{short(card.candidateId)}</code>, card.version, <StatusBadge>{card.status}</StatusBadge>, new Date(card.generatedAt).toLocaleString(), <button className="button-secondary" disabled={card.status !== 'READY'} onClick={() => void pdf(card)}>PDF</button>]} />}</section>
+    <section className="panel"><h2>Cards</h2>{cards.loading ? <Skeleton /> : cards.error ? <ErrorState message={cards.error} onRetry={cards.reload} /> : <DataTable headers={['Card', 'Candidate', 'Version', 'Status', 'Generated', 'Download']} rows={cards.data?.items ?? []} render={(card) => {
+      const applicant = cards.data?.applicantById[card.candidateId];
+      return [
+        <>Admit card v{card.version}<small><code>{short(card.id)}</code></small></>,
+        namedRecord(applicant?.fullName ?? 'Candidate', applicant?.applicantNumber ?? short(card.candidateId, 12)),
+        `v${card.version}`,
+        <StatusBadge>{card.status}</StatusBadge>,
+        new Date(card.generatedAt).toLocaleString(),
+        <button className="button-secondary" disabled={card.status !== 'READY'} onClick={() => void pdf(card)}>PDF</button>,
+      ];
+    }} />}</section>
     {error && <ErrorState message={error} />}
-    <ConfirmDialog open={confirm} title="Queue admit-card generation?" confirmLabel="Queue card job" pending={pending} error={error} onConfirm={() => void generate()} onClose={() => setConfirm(false)}><p>This creates a {form.queueIntent.toLowerCase()} job for candidate <code>{form.candidateId || '—'}</code>, document version {form.version}. Existing backend idempotency and version rules apply.</p></ConfirmDialog>
+    <ConfirmDialog open={confirm} title="Queue admit-card generation?" confirmLabel="Queue card job" pending={pending} error={error} onConfirm={() => void generate()} onClose={() => setConfirm(false)}><p>This creates a {form.queueIntent.toLowerCase()} job for <strong>{form.candidateName || 'the selected candidate'}</strong>, document version {form.version}. Candidate reference: <code>{form.candidateId || '—'}</code>. Existing backend idempotency and version rules apply.</p></ConfirmDialog>
   </>;
 }
 
@@ -936,12 +1032,23 @@ function ScanningPage({ admin = false, onNavigate }: { admin?: boolean; onNaviga
       <button className="button-primary" disabled={pending || files.length === 0} onClick={() => void start()}>{pending ? 'Hashing and uploading…' : 'Create manifest, upload chunks, and complete'}</button>
     </section>}
     {!admin && <section className="panel"><h2>Resume / retry an existing batch</h2><p className="muted">Select the original files and candidate UUIDs above, then enter its batch ID. The API-reported missing chunk indexes are uploaded.</p><div className="input-row"><input aria-label="Batch UUID" value={resumeId} onChange={(e) => setResumeId(e.target.value)} placeholder="Batch UUID" /><button className="button-secondary" onClick={() => void inspectResume()} disabled={pending}>{pending ? 'Working…' : 'Inspect and resume'}</button></div></section>}
-    {active && <section className="panel"><div className="section-heading"><div><h2>Active batch</h2><p><code>{active.batch.id}</code></p></div><button className="button-secondary" onClick={() => void poll()}>Poll real status</button></div>
+    {active && <section className="panel"><div className="section-heading"><div><h2>{batchContext(active.batch).exam} upload</h2><p>{batchContext(active.batch).district} · {batchContext(active.batch).shift} · <code>{short(active.batch.id, 10)}</code></p></div><button className="button-secondary" onClick={() => void poll()}>Poll real status</button></div>
       <StatusBadge>{active.batch.status}</StatusBadge><ProgressPanel label="Uploaded chunks" value={active.uploadedChunks.length} total={active.batch.totalChunks} status={`${active.missingChunks.length} missing · object checked: ${active.objectChecked ? 'yes' : 'not yet'}`} />
       {active.batch.status === 'RECEIVING' && active.missingChunks.length === 0 && <button className="button-primary" onClick={() => void request('scanning', `/scanning/batches/${active.batch.id}/complete`, { method: 'POST', body: '{}' }).then((p) => { setActive(p as BatchProgress); batches.reload(); }).catch((e: unknown) => setError(errorMessage(e)))}>Request completion</button>}
     </section>}
     <section className="panel"><h2>Batch list</h2><FilterBar search="" onSearch={() => undefined} placeholder=""><select aria-label="Batch status" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}><option value="">All statuses</option>{['RECEIVING', 'ASSEMBLING', 'COMPLETE', 'FAILED'].map((x) => <option key={x}>{x}</option>)}</select></FilterBar>
-      {batches.loading ? <Skeleton /> : batches.error ? <ErrorState message={batches.error} onRetry={batches.reload} /> : <DataTable headers={['Batch', 'Hub', 'Context key', 'Uploaded', 'Status', 'Created', 'Action']} rows={batches.data?.items ?? []} render={(batch) => [<code>{short(batch.id)}</code>, batch.hubId, batch.batchKey, `${batch.uploadedChunkCount}/${batch.totalChunks}`, <StatusBadge>{batch.status}</StatusBadge>, new Date(batch.createdAt).toLocaleString(), <button className="button-secondary" onClick={() => { setResumeId(batch.id); void request<BatchProgress>('scanning', `/scanning/batches/${batch.id}`).then(setActive).catch((e: unknown) => setError(errorMessage(e))); }}>Inspect</button>]} />}
+      {batches.loading ? <Skeleton /> : batches.error ? <ErrorState message={batches.error} onRetry={batches.reload} /> : <DataTable headers={['Upload', 'Hub', 'Context', 'Uploaded', 'Status', 'Created', 'Action']} rows={batches.data?.items ?? []} render={(batch) => {
+        const context = batchContext(batch);
+        return [
+          <><strong>{context.exam} upload</strong><small><code>{short(batch.id)}</code></small></>,
+          <>{hubLabel(batch.hubId)}<small><code>{short(batch.hubId, 12)}</code></small></>,
+          <>{context.district} · {context.shift}<small>{context.exam}</small></>,
+          `${batch.uploadedChunkCount}/${batch.totalChunks}`,
+          <StatusBadge>{batch.status}</StatusBadge>,
+          new Date(batch.createdAt).toLocaleString(),
+          <button className="button-secondary" onClick={() => { setResumeId(batch.id); void request<BatchProgress>('scanning', `/scanning/batches/${batch.id}`).then(setActive).catch((e: unknown) => setError(errorMessage(e))); }}>Inspect</button>,
+        ];
+      }} />}
       <Pager page={page} pageSize={20} total={batches.data?.total ?? 0} onPage={setPage} />
     </section>
     {error && <ErrorState message={error} />}
@@ -987,7 +1094,19 @@ function EvaluationEditor({ onToast, onKeysChanged }: { onToast: (s: string) => 
       while: (data) => data?.items.some((job) => ['PENDING', 'RUNNING', 'NORMALIZING'].includes(job.status)) ?? false,
     },
   );
-  const scores = useLoad(() => list<Score>('scoring', '/scoring/scores', '?page=1&pageSize=50'), 'evaluation-scores');
+  const scores = useLoad(async () => {
+    const result = await list<Score>(
+      'scoring',
+      '/scoring/scores',
+      '?page=1&pageSize=50',
+    );
+    return {
+      ...result,
+      applicantById: await loadApplicantDirectory(
+        result.items.flatMap((score) => score.candidateId ? [score.candidateId] : []),
+      ),
+    };
+  }, 'evaluation-scores');
   const [selected, setSelected] = useState<FinalKey | null>(null); const [questions, setQuestions] = useState<Question[]>([]); const [reason, setReason] = useState('');
   const [pending, setPending] = useState(false); const [error, setError] = useState<string | null>(null); const [confirm, setConfirm] = useState(false);
   const [changesSheet, setChangesSheet] = useState<string | null>(null); const [revision, setRevision] = useState<unknown[] | null>(null);
@@ -1040,7 +1159,15 @@ function EvaluationEditor({ onToast, onKeysChanged }: { onToast: (s: string) => 
     </section>}
     <section className="panel"><div className="section-heading"><div><h2>Rescore jobs</h2><p>Active jobs refresh every five seconds using real API status.</p></div><button className="button-secondary" onClick={jobs.reload}>Refresh</button></div>
       <FilterBar search="" onSearch={() => undefined} placeholder=""><select aria-label="Rescore job status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">All statuses</option>{['PENDING', 'RUNNING', 'NORMALIZING', 'SUCCEEDED', 'FAILED'].map((x) => <option key={x}>{x}</option>)}</select></FilterBar>
-      {jobs.loading ? <Skeleton /> : jobs.error ? <ErrorState message={jobs.error} onRetry={jobs.reload} /> : <DataTable headers={['Job', 'Shift', 'Versions', 'Status', 'Progress', 'Reason', 'Failure']} rows={jobs.data?.items ?? []} render={(job) => [<code>{short(job.id)}</code>, job.shiftId, `${job.sourceAnswerKeyVersion} → ${job.targetAnswerKeyVersion}`, <StatusBadge>{job.status}</StatusBadge>, <ProgressPanel label="Processed" value={job.processedItemCount} total={Math.max(job.targetItemCount, 1)} status={`${job.normalizedItemCount} normalized`} />, job.reason, job.failureReason ?? '—']} />}
+      {jobs.loading ? <Skeleton /> : jobs.error ? <ErrorState message={jobs.error} onRetry={jobs.reload} /> : <DataTable headers={['Job', 'Shift', 'Versions', 'Status', 'Progress', 'Reason', 'Failure']} rows={jobs.data?.items ?? []} render={(job) => [
+        <>Re-score · {job.shiftId}<small><code>{short(job.id)}</code></small></>,
+        job.shiftId,
+        `${job.sourceAnswerKeyVersion} → ${job.targetAnswerKeyVersion}`,
+        <StatusBadge>{job.status}</StatusBadge>,
+        <ProgressPanel label="Processed" value={job.processedItemCount} total={Math.max(job.targetItemCount, 1)} status={`${job.normalizedItemCount} normalized`} />,
+        job.reason,
+        job.failureReason ?? '—',
+      ]} />}
       <Pager page={page} pageSize={20} total={jobs.data?.total ?? 0} onPage={setPage} />
     </section>
     <section className="panel"><h2>Scores and available change explanations</h2>
@@ -1052,9 +1179,25 @@ function EvaluationEditor({ onToast, onKeysChanged }: { onToast: (s: string) => 
         </button>
       </div>
       <p className="muted">Use this only after verifying the sheet belongs to the candidate. The candidate portal then receives score versions and explanations through a candidate-scoped endpoint.</p>
-      {scores.loading ? <Skeleton /> : scores.error ? <ErrorState message={scores.error} onRetry={scores.reload} /> : <DataTable headers={['Sheet', 'Shift', 'Key / normalization', 'Raw marks', 'Normalized', 'Wrong', 'Changes']} rows={scores.data?.items ?? []} render={(score) => [<code>{short(score.sheetId)}</code>, score.shiftId, `${score.answerKeyVersion} / ${score.normalizationVersion}`, score.rawMarkQuarter / 4, score.normalizedMark, score.wrongAnswers, <button className="button-secondary" disabled={pending} onClick={() => void inspect(score.sheetId)}>View changes</button>]} />}
+      {scores.loading ? <Skeleton /> : scores.error ? <ErrorState message={scores.error} onRetry={scores.reload} /> : <DataTable headers={['Candidate', 'Sheet', 'Shift', 'Key / normalization', 'Raw marks', 'Normalized', 'Wrong', 'Changes']} rows={scores.data?.items ?? []} render={(score) => {
+        const applicant = score.candidateId
+          ? scores.data?.applicantById[score.candidateId]
+          : null;
+        return [
+          applicant
+            ? namedRecord(applicant.fullName ?? 'Candidate', applicant.applicantNumber)
+            : namedRecord('Unlinked candidate', score.candidateId ? short(score.candidateId, 12) : 'Needs verification'),
+          <>Scored sheet<small><code>{short(score.sheetId)}</code></small></>,
+          score.shiftId,
+          `${score.answerKeyVersion} / ${score.normalizationVersion}`,
+          score.rawMarkQuarter / 4,
+          score.normalizedMark,
+          score.wrongAnswers,
+          <button className="button-secondary" disabled={pending} onClick={() => void inspect(score.sheetId)}>View changes</button>,
+        ];
+      }} />}
     </section>
-    {changesSheet && <section className="panel"><div className="section-heading"><div><h2>Score changes</h2><p><code>{changesSheet}</code></p></div><button className="button-secondary" onClick={() => setChangesSheet(null)}>Close</button></div>{revision?.length ? <pre className="json-view">{JSON.stringify(revision, null, 2)}</pre> : <EmptyState message="No backend-provided change explanation exists for this sheet." />}</section>}
+    {changesSheet && <section className="panel"><div className="section-heading"><div><h2>Score changes</h2><p>Scored sheet <code>{short(changesSheet, 12)}</code></p></div><button className="button-secondary" onClick={() => setChangesSheet(null)}>Close</button></div>{revision?.length ? <pre className="json-view">{JSON.stringify(revision, null, 2)}</pre> : <EmptyState message="No backend-provided change explanation exists for this sheet." />}</section>}
     {error && <ErrorState message={error} />}
     <ConfirmDialog open={confirm} title="Publish revised answer key?" confirmLabel="Publish and queue re-score" pending={pending} error={error} onConfirm={() => void publish()} onClose={() => setConfirm(false)}><p>This creates a new answer-key revision for shift {selected?.shiftId}, with {questions.filter((q) => q.status === 'DROPPED').length} dropped question(s), and queues backend re-scoring. Existing published scores will retain their traceable versions.</p></ConfirmDialog>
   </>;

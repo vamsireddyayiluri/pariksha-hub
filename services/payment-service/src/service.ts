@@ -19,7 +19,7 @@ export interface GatewayCallbackInput {
 export interface PaymentView {
   payment: Pick<
     ExamFeePayment,
-    'id' | 'feeType' | 'amountPaise' | 'status' | 'gatewayTransactionId' | 'createdAt' | 'updatedAt'
+    'id' | 'applicantId' | 'feeType' | 'amountPaise' | 'status' | 'gatewayTransactionId' | 'createdAt' | 'updatedAt'
   >;
   checkoutUrl: string | null;
 }
@@ -146,6 +146,7 @@ export class PaymentService {
   ): PaymentView['payment'] {
     return {
       id: payment.id,
+      applicantId: payment.applicantId,
       feeType: payment.feeType,
       amountPaise: payment.amountPaise,
       status: payment.status,
