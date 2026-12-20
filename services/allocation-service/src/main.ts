@@ -22,6 +22,7 @@ import { AllocationService } from './service';
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.string().default('info'),
+  PORT: z.coerce.number().int().min(1).max(65535).optional(),
   ALLOCATION_SERVICE_PORT: z.coerce.number().int().min(1).max(65535).default(4003),
   ALLOCATION_DATABASE_URL: z.string().url(),
   RABBITMQ_URL: z.string().url(),
@@ -50,10 +51,7 @@ async function main(): Promise<void> {
   const service = new AllocationService(
     new PrismaAllocationRepository(prisma),
     clock,
-    new HttpCandidatePopulationClient(
-      env.CANDIDATE_SERVICE_URL,
-      env.CANDIDATE_SERVICE_TIMEOUT_MS,
-    ),
+    new HttpCandidatePopulationClient(env.CANDIDATE_SERVICE_URL, env.CANDIDATE_SERVICE_TIMEOUT_MS),
   );
   const relayAbort = new AbortController();
   const relay = new TransactionalOutboxRelay({
@@ -77,8 +75,9 @@ async function main(): Promise<void> {
   app.use('/allocations', createAllocationRouter(service));
   registerErrorHandler(app, logger);
 
-  const server = app.listen(env.ALLOCATION_SERVICE_PORT, () => {
-    logger.info({ port: env.ALLOCATION_SERVICE_PORT }, 'allocation service listening');
+  const port = env.PORT ?? env.ALLOCATION_SERVICE_PORT;
+  const server = app.listen(port, () => {
+    logger.info({ port }, 'allocation service listening');
   });
   const relayTask = relay.run(relayAbort.signal);
   void relayTask.catch((error: unknown) => {

@@ -53,6 +53,7 @@ handlers.
 ## ADRs
 
 - [`0001-isolated-payment-postgres.md`](./adr/0001-isolated-payment-postgres.md)
+- [`0002-hosted-demo-deployment.md`](./adr/0002-hosted-demo-deployment.md)
 
 ## Scenario pass/fail table
 
@@ -92,7 +93,10 @@ handlers.
   `PENDING_ANSWERS`; no image-to-answer OCR implementation is claimed.
 - The 20,000-applicant load result is a scaled-down in-memory/local runner, not
   evidence of production-scale 9 lakh capacity.
-- Deployment is not applicable: **Not deployed**.
+- The assessment deployment remains **Not deployed**. An optional Vercel +
+  Render hosted-demo runbook is documented in
+  [`deployment.md`](./deployment.md); it is explicitly demo-only because real
+  production authentication is not implemented.
 
 ## AI-usage log
 

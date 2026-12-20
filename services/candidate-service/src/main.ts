@@ -20,6 +20,7 @@ import { CandidateService } from './service';
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.string().default('info'),
+  PORT: z.coerce.number().int().min(1).max(65535).optional(),
   CANDIDATE_SERVICE_PORT: z.coerce.number().int().min(1).max(65535).default(4001),
   CANDIDATE_DATABASE_URL: z.string().url(),
   RABBITMQ_URL: z.string().url(),
@@ -70,8 +71,9 @@ async function main(): Promise<void> {
   app.use('/admin', createCandidateAdminRouter(service));
   registerErrorHandler(app, logger);
 
-  const server = app.listen(env.CANDIDATE_SERVICE_PORT, () => {
-    logger.info({ port: env.CANDIDATE_SERVICE_PORT }, 'candidate service listening');
+  const port = env.PORT ?? env.CANDIDATE_SERVICE_PORT;
+  const server = app.listen(port, () => {
+    logger.info({ port }, 'candidate service listening');
   });
   const relayTask = relay.run(relayAbort.signal);
   void relayTask.catch((error: unknown) => {

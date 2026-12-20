@@ -191,3 +191,16 @@ guess.
 - **Reason**: This avoids routine PII exposure while retaining the fields needed
   for current admin filtering and review without forcing per-row detail calls.
 - **Affected scenarios**: 2, 3, 4, 10
+
+### A-018: Which security mode is used for the optional hosted walkthrough?
+- **Options**: keep the project local-only / implement real authentication
+  before hosting / host a temporary demo with trusted role headers and
+  synthetic data.
+- **Decision**: Use a temporary demo deployment with trusted role headers,
+  `NODE_ENV=development`, and synthetic data only. The production guard remains
+  unchanged.
+- **Reason**: The implementation is intentionally a local assessment build and
+  does not contain a production identity provider. Hosting the demo improves
+  review access without falsely presenting demo authorization as production
+  security.
+- **Affected scenarios**: none yet

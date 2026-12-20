@@ -24,7 +24,9 @@ import {
 const statusSchema = z.enum(['PENDING', 'SUCCEEDED', 'FAILED']);
 
 const envSchema = z.object({
+  PORT: z.coerce.number().int().min(1).max(65535).optional(),
   PAYMENT_GATEWAY_SIMULATOR_PORT: z.coerce.number().int().min(1).max(65535).default(4010),
+  PAYMENT_GATEWAY_PUBLIC_URL: z.string().url().optional(),
   LOG_LEVEL: z.string().default('info'),
   PAYMENT_GATEWAY_CREATE_RESPONSE_DELAY_MS: z.coerce.number().int().nonnegative().default(0),
   PAYMENT_GATEWAY_CREATE_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
@@ -64,7 +66,10 @@ async function deliverCallback(
       throw new ExternalServiceError('Payment service', { statusCode: response.status });
     }
   } catch (error) {
-    log.error({ err: error, gatewayTransactionId: callback.gatewayTransactionId }, 'callback delivery failed');
+    log.error(
+      { err: error, gatewayTransactionId: callback.gatewayTransactionId },
+      'callback delivery failed',
+    );
     throw error;
   }
 }
@@ -82,6 +87,10 @@ async function main(): Promise<void> {
     queryStatus: env.PAYMENT_GATEWAY_QUERY_STATUS,
   };
   const scheduler: GatewayScheduler = { sleep };
+  const publicUrl = (
+    env.PAYMENT_GATEWAY_PUBLIC_URL ??
+    `http://localhost:${env.PORT ?? env.PAYMENT_GATEWAY_SIMULATOR_PORT}`
+  ).replace(/\/$/, '');
   const gateway = new PaymentGatewaySimulator(
     faults,
     new SystemClock(),
@@ -109,10 +118,12 @@ async function main(): Promise<void> {
         correlationId: req.correlationId,
         callbackUrl: parsed.data.callbackUrl,
       });
-      res.status(201).json(ok({
-        ...result,
-        checkoutUrl: `http://localhost:${env.PAYMENT_GATEWAY_SIMULATOR_PORT}/checkout/${encodeURIComponent(result.gatewayTransactionId)}`,
-      }));
+      res.status(201).json(
+        ok({
+          ...result,
+          checkoutUrl: `${publicUrl}/checkout/${encodeURIComponent(result.gatewayTransactionId)}`,
+        }),
+      );
     } catch (error) {
       next(error);
     }
@@ -140,30 +151,34 @@ async function main(): Promise<void> {
     }
     try {
       const status: GatewayStatus = gateway.query(id.data);
-      res.status(200).json(ok({
-        gatewayTransactionId: id.data,
-        status,
-        message: 'This is a local simulator checkout; status is controlled by gateway configuration.',
-      }));
+      res.status(200).json(
+        ok({
+          gatewayTransactionId: id.data,
+          status,
+          message:
+            'This is a local simulator checkout; status is controlled by gateway configuration.',
+        }),
+      );
     } catch (error) {
       next(error);
     }
   });
 
   app.get('/callbacks/failures', (_req, res) => {
-    const failures = gateway.getCallbackFailures().map(
-      ({ transactionId, correlationId, error }) => ({
+    const failures = gateway
+      .getCallbackFailures()
+      .map(({ transactionId, correlationId, error }) => ({
         transactionId,
         correlationId,
         message: error instanceof Error ? error.message : 'Unknown callback failure',
-      }),
-    );
+      }));
     res.status(200).json(ok(failures));
   });
 
   registerErrorHandler(app, logger);
-  const server = app.listen(env.PAYMENT_GATEWAY_SIMULATOR_PORT, () => {
-    logger.info({ port: env.PAYMENT_GATEWAY_SIMULATOR_PORT }, 'payment gateway simulator listening');
+  const port = env.PORT ?? env.PAYMENT_GATEWAY_SIMULATOR_PORT;
+  const server = app.listen(port, () => {
+    logger.info({ port }, 'payment gateway simulator listening');
   });
   registerGracefulShutdown(server, logger, []);
 }

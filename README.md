@@ -47,6 +47,15 @@ Use the role selector in the UI:
 The browser sends `x-demo-role` and `x-demo-user-id`. API authorization is
 also enforced server-side.
 
+## Hosted demo deployment
+
+The default assessment deliverable remains local-only. If you want a temporary
+Vercel + Render demo with synthetic data, follow
+[docs/deployment.md](./docs/deployment.md). It deploys the frontend, seven HTTP
+processes, four workers, PostgreSQL, RabbitMQ, and S3-compatible object
+storage. It does **not** make the trusted demo-header authentication suitable
+for production.
+
 ## Useful commands
 
 ```powershell
@@ -93,6 +102,7 @@ local demonstration.
 - [Assumptions](./docs/assumptions.md)
 - [AI usage log](./docs/ai/usage-log.md)
 - [Deferred infrastructure checks](./docs/deferred-infrastructure-tests.md)
+- [Hosted demo deployment](./docs/deployment.md)
 - [ADR index](./docs/adr)
 
 ## Walkthrough video

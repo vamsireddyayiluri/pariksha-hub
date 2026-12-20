@@ -24,6 +24,7 @@ import { ScanningService } from './service';
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.string().default('info'),
+  PORT: z.coerce.number().int().min(1).max(65535).optional(),
   SCANNING_SERVICE_PORT: z.coerce.number().int().min(1).max(65535).default(4005),
   SCANNING_DATABASE_URL: z.string().url(),
   RABBITMQ_URL: z.string().url(),
@@ -88,8 +89,9 @@ async function main(): Promise<void> {
   app.use('/scanning', createScanningRouter(service));
   registerErrorHandler(app, logger);
 
-  const server = app.listen(env.SCANNING_SERVICE_PORT, () => {
-    logger.info({ port: env.SCANNING_SERVICE_PORT }, 'scanning service listening');
+  const port = env.PORT ?? env.SCANNING_SERVICE_PORT;
+  const server = app.listen(port, () => {
+    logger.info({ port }, 'scanning service listening');
   });
   const relayTask = relay.run(relayAbort.signal);
   void relayTask.catch((error: unknown) => {

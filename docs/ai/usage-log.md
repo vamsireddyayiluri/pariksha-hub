@@ -2,6 +2,28 @@
 
 Append-only record of AI-assisted work; corrections belong in a new entry.
 
+### 2026-12-20 22:20 IST — Hosted demo deployment preparation
+- **Generated**: Render-compatible `PORT` handling for all six HTTP services
+  and the payment simulator; a configurable public simulator checkout origin;
+  Vercel/Render deployment runbook; hosted-demo ADR, assumption and README
+  links; and environment examples.
+- **Checked**: `npm run typecheck` passed for all workspaces;
+  `npm run lint -- --quiet` passed; `npm run build` passed for all workspaces.
+  The focused simulator unit command passed 1 file / 3 tests. A compiled
+  simulator started with injected `PORT=41001`; `/health` returned `ok` and a
+  created transaction returned a checkout URL under the configured public
+  origin.
+- **How**: ran the exact commands above from the repository root, called the
+  running simulator over HTTP, and inspected `git diff --check` plus Prettier
+  checks. Prisma regeneration was attempted but hit an existing Windows
+  `EPERM` file-lock rename; the subsequent full build succeeded from the
+  generated clients already in the workspace.
+- **Changed before accepting**: retained the production guard against trusted
+  demo headers, made the hosted configuration explicitly demo-only with
+  synthetic data, corrected readiness guidance to match the implemented DB
+  checks, normalized the simulator public URL, and formatted the changed
+  TypeScript. No cloud resources or secrets were created.
+
 ### 2026-12-19 01:20 IST — Tools profile and RabbitMQ queue integration tests
 - **Generated**: Docker Compose `tools` profile for running npm commands
   inside the Compose network; RabbitMQ retry/DLQ, shared-queue, and

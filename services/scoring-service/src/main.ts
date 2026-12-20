@@ -22,6 +22,7 @@ import { SheetScoringIntake } from './sheetIntake';
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.string().default('info'),
+  PORT: z.coerce.number().int().min(1).max(65535).optional(),
   SCORING_SERVICE_PORT: z.coerce.number().int().min(1).max(65535).default(4006),
   SCORING_DATABASE_URL: z.string().url(),
   RABBITMQ_URL: z.string().url(),
@@ -78,8 +79,9 @@ async function main(): Promise<void> {
   app.use('/scoring', createScoringRouter(service));
   registerErrorHandler(app, logger);
 
-  const server = app.listen(env.SCORING_SERVICE_PORT, () => {
-    logger.info({ port: env.SCORING_SERVICE_PORT }, 'scoring service listening');
+  const port = env.PORT ?? env.SCORING_SERVICE_PORT;
+  const server = app.listen(port, () => {
+    logger.info({ port }, 'scoring service listening');
   });
   const relayAbort = new AbortController();
   const relayTask = relay.run(relayAbort.signal);
