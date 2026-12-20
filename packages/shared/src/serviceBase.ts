@@ -23,7 +23,20 @@ export interface ServiceBaseOptions {
 export function createServiceApp(options: ServiceBaseOptions): Express {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json());
+  app.use(express.json({ limit: '20mb' }));
+  app.use((_req, res, next) => {
+    res.header('access-control-allow-origin', '*');
+    res.header(
+      'access-control-allow-headers',
+      'content-type,x-correlation-id,x-demo-role,x-demo-user-id',
+    );
+    res.header('access-control-allow-methods', 'GET,POST,PUT,PATCH,OPTIONS');
+    if (_req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
   app.use(correlationIdMiddleware());
 
   app.get('/health', (_req: Request, res: Response) => {
@@ -37,7 +50,11 @@ export function createServiceApp(options: ServiceBaseOptions): Express {
       entries.map(async ([name, check]) => {
         try {
           return [name, await check()] as const;
-        } catch {
+        } catch (error: unknown) {
+          options.logger.error(
+            { err: error, check: name },
+            'service readiness check failed',
+          );
           return [name, false] as const;
         }
       }),

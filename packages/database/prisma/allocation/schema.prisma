@@ -1,0 +1,112 @@
+generator client {
+  provider        = "prisma-client-js"
+  output          = "../../generated/allocation"
+  binaryTargets   = ["native", "debian-openssl-1.1.x"]
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("ALLOCATION_DATABASE_URL")
+  schemas  = ["allocation"]
+}
+
+model CentreShiftCapacity {
+  id                    String   @id @default(uuid()) @db.Uuid
+  centreId              String   @db.Uuid
+  shiftId               String   @db.VarChar(40)
+  seatsCapacity         Int
+  seatsUsed             Int      @default(0)
+  accessibilityCapacity Int      @default(0)
+  accessibilityUsed     Int      @default(0)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([centreId, shiftId])
+  @@schema("allocation")
+}
+
+model SeatAssignment {
+  id              String   @id @default(uuid()) @db.Uuid
+  applicantId     String   @unique @db.Uuid
+  allocationRunId String   @db.Uuid
+  centreId        String   @db.Uuid
+  shiftId         String   @db.VarChar(40)
+  seatNumber      Int
+  preferenceRank  Int
+  groundFloorSeat Boolean  @default(false)
+  assignedAt      DateTime @db.Timestamptz(3)
+  allocationRun   AllocationRun @relation(fields: [allocationRunId], references: [id], onDelete: Restrict)
+
+  @@unique([centreId, shiftId, seatNumber])
+  @@index([allocationRunId])
+  @@index([centreId, shiftId])
+  @@schema("allocation")
+}
+
+model AllocationRun {
+  id                       String       @id @default(uuid()) @db.Uuid
+  runKey                   String       @unique @db.VarChar(128)
+  status                   String       @db.VarChar(24)
+  correlationId            String       @db.VarChar(128)
+  applicantInput           Json
+  capacityInput            Json
+  assignedCount            Int          @default(0)
+  unassignedApplicantIds   Json         @default("[]")
+  inputHash                String       @unique @db.Char(64)
+  requestedAt              DateTime     @db.Timestamptz(3)
+  startedAt                DateTime?    @db.Timestamptz(3)
+  completedAt              DateTime?    @db.Timestamptz(3)
+  lastError                String?      @db.Text
+  jobs                     AllocationJob[]
+  seatAssignments          SeatAssignment[]
+
+  @@index([status, requestedAt])
+  @@schema("allocation")
+}
+
+model AllocationJob {
+  id             String        @id @default(uuid()) @db.Uuid
+  allocationRunId String       @unique @db.Uuid
+  status         String        @db.VarChar(24)
+  attempts       Int           @default(0)
+  availableAt    DateTime      @db.Timestamptz(3)
+  leaseOwner     String?       @db.VarChar(128)
+  leaseExpiresAt DateTime?     @db.Timestamptz(3)
+  lastError      String?       @db.Text
+  createdAt      DateTime      @db.Timestamptz(3)
+  updatedAt      DateTime      @db.Timestamptz(3)
+  run            AllocationRun @relation(fields: [allocationRunId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt, leaseExpiresAt, createdAt])
+  @@schema("allocation")
+}
+
+model OutboxMessage {
+  id             String    @id @default(uuid()) @db.Uuid
+  eventId        String    @unique @db.VarChar(128)
+  type           String    @db.VarChar(160)
+  version        Int
+  correlationId  String    @db.VarChar(128)
+  causationId    String?   @db.VarChar(128)
+  occurredAt     DateTime  @db.Timestamptz(3)
+  producer       String    @db.VarChar(100)
+  payload        Json
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  availableAt    DateTime  @default(now()) @db.Timestamptz(3)
+  attempts       Int       @default(0)
+  leaseOwner     String?   @db.VarChar(128)
+  leaseExpiresAt DateTime? @db.Timestamptz(3)
+  publishedAt    DateTime? @db.Timestamptz(3)
+  lastError      String?   @db.Text
+
+  @@index([publishedAt, availableAt, leaseExpiresAt, createdAt])
+  @@schema("allocation")
+}
+
+model InboxMessage {
+  eventId    String   @id @db.VarChar(128)
+  type       String   @db.VarChar(160)
+  consumedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@schema("allocation")
+}

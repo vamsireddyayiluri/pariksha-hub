@@ -1,0 +1,83 @@
+{
+  "name": "@parikshahub/database",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    "./candidate": {
+      "types": "./dist/candidate.d.ts",
+      "default": "./dist/candidate.js"
+    },
+    "./payment": {
+      "types": "./dist/payment.d.ts",
+      "default": "./dist/payment.js"
+    },
+    "./allocation": {
+      "types": "./dist/allocation.d.ts",
+      "default": "./dist/allocation.js"
+    },
+    "./admit-card": {
+      "types": "./dist/admit-card.d.ts",
+      "default": "./dist/admit-card.js"
+    },
+    "./scanning": {
+      "types": "./dist/scanning.d.ts",
+      "default": "./dist/scanning.js"
+    },
+    "./scoring": {
+      "types": "./dist/scoring.d.ts",
+      "default": "./dist/scoring.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "candidate": [
+        "dist/candidate.d.ts"
+      ],
+      "payment": [
+        "dist/payment.d.ts"
+      ],
+      "allocation": [
+        "dist/allocation.d.ts"
+      ],
+      "admit-card": [
+        "dist/admit-card.d.ts"
+      ],
+      "scanning": [
+        "dist/scanning.d.ts"
+      ],
+      "scoring": [
+        "dist/scoring.d.ts"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "db:generate": "npm run generate:candidate && npm run generate:payment && npm run generate:allocation && npm run generate:admit-card && npm run generate:scanning && npm run generate:scoring",
+    "generate:candidate": "prisma generate --schema prisma/candidate/schema.prisma",
+    "generate:payment": "prisma generate --schema prisma/payment/schema.prisma",
+    "generate:allocation": "prisma generate --schema prisma/allocation/schema.prisma",
+    "generate:admit-card": "prisma generate --schema prisma/admit-card/schema.prisma",
+    "generate:scanning": "prisma generate --schema prisma/scanning/schema.prisma",
+    "generate:scoring": "prisma generate --schema prisma/scoring/schema.prisma",
+    "db:migrate": "npm run migrate:candidate && npm run migrate:payment && npm run migrate:allocation && npm run migrate:admit-card && npm run migrate:scanning && npm run migrate:scoring",
+    "migrate:candidate": "prisma migrate deploy --schema prisma/candidate/schema.prisma",
+    "migrate:payment": "prisma migrate deploy --schema prisma/payment/schema.prisma",
+    "migrate:allocation": "prisma migrate deploy --schema prisma/allocation/schema.prisma",
+    "migrate:admit-card": "prisma migrate deploy --schema prisma/admit-card/schema.prisma",
+    "migrate:scanning": "prisma migrate deploy --schema prisma/scanning/schema.prisma",
+    "migrate:scoring": "prisma migrate deploy --schema prisma/scoring/schema.prisma",
+    "db:seed": "npm run build && node dist/seed.js",
+    "test": "vitest run --project unit src",
+    "clean": "rimraf dist generated"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.0"
+  },
+  "devDependencies": {
+    "prisma": "6.19.0",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

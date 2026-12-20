@@ -1,9 +1,14 @@
-import amqplib, { type ChannelModel, type Channel } from 'amqplib';
+import amqplib, { type ChannelModel, type Channel, type ConfirmChannel } from 'amqplib';
 import type { Logger } from 'pino';
 
 export interface RabbitConnection {
   model: ChannelModel;
   channel: Channel;
+}
+
+export interface ConfirmRabbitConnection {
+  model: ChannelModel;
+  channel: ConfirmChannel;
 }
 
 /**
@@ -15,6 +20,19 @@ export interface RabbitConnection {
 export async function connectRabbitMQ(url: string, logger: Logger): Promise<RabbitConnection> {
   const model = await amqplib.connect(url);
   const channel = await model.createChannel();
+
+  model.on('error', (err) => logger.error({ err }, 'rabbitmq connection error'));
+  model.on('close', () => logger.warn('rabbitmq connection closed'));
+
+  return { model, channel };
+}
+
+export async function connectRabbitMQConfirm(
+  url: string,
+  logger: Logger,
+): Promise<ConfirmRabbitConnection> {
+  const model = await amqplib.connect(url);
+  const channel = await model.createConfirmChannel();
 
   model.on('error', (err) => logger.error({ err }, 'rabbitmq connection error'));
   model.on('close', () => logger.warn('rabbitmq connection closed'));

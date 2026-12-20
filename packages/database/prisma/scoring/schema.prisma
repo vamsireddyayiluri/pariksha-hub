@@ -1,0 +1,221 @@
+generator client {
+  provider        = "prisma-client-js"
+  output          = "../../generated/scoring"
+  binaryTargets   = ["native", "debian-openssl-1.1.x"]
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("SCORING_DATABASE_URL")
+  schemas  = ["scoring"]
+}
+
+enum AnswerKeyStatus {
+  PROVISIONAL
+  FINAL
+  SUPERSEDED
+
+  @@schema("scoring")
+}
+
+model AnswerKeyVersion {
+  id            String          @id @default(uuid()) @db.Uuid
+  shiftId       String          @db.VarChar(40)
+  version       Int
+  status        AnswerKeyStatus
+  questionCount Int
+  answers       Json
+  publishedAt   DateTime?       @db.Timestamptz(3)
+  createdAt     DateTime        @default(now()) @db.Timestamptz(3)
+  scores        Score[]
+
+  @@unique([shiftId, version])
+  @@schema("scoring")
+}
+
+model NormalizationRun {
+  id                       String      @id @default(uuid()) @db.Uuid
+  rescoreJobId             String?     @unique @db.Uuid
+  rescoreJob               RescoreJob? @relation(fields: [rescoreJobId], references: [id])
+  shiftId                  String      @db.VarChar(40)
+  version                  Int
+  scoredCandidateCount     Int
+  scoredPopulationHash     String      @db.VarChar(128)
+  shiftMean                Decimal     @db.Decimal(16, 8)
+  shiftStandardDeviation   Decimal     @db.Decimal(16, 8)
+  overallMean              Decimal     @db.Decimal(16, 8)
+  overallStandardDeviation Decimal     @db.Decimal(16, 8)
+  roundingPolicy           String      @db.VarChar(80)
+  createdAt                DateTime    @default(now()) @db.Timestamptz(3)
+  scores                   Score[]
+
+  @@unique([shiftId, version])
+  @@unique([id, shiftId, version])
+  @@schema("scoring")
+}
+
+model Score {
+  id                   String           @id @default(uuid()) @db.Uuid
+  sheetId              String           @db.Uuid
+  candidateId          String?          @db.Uuid
+  sourceImageHash      String           @db.VarChar(128)
+  sourceImageObjectKey String           @db.VarChar(512)
+  shiftId              String           @db.VarChar(40)
+  answerKeyVersion     Int
+  answerKey            AnswerKeyVersion @relation(fields: [shiftId, answerKeyVersion], references: [shiftId, version])
+  normalizationRunId   String           @db.Uuid
+  normalizationRun     NormalizationRun @relation(fields: [normalizationRunId, shiftId, normalizationVersion], references: [id, shiftId, version])
+  normalizationVersion Int
+  rawMarkQuarter       Int
+  normalizedMark       Decimal          @db.Decimal(12, 2)
+  wrongAnswers         Int
+  explanation          Json
+  scoredAt             DateTime         @db.Timestamptz(3)
+
+  @@unique([sheetId, answerKeyVersion, normalizationVersion])
+  @@index([candidateId])
+  @@index([candidateId, scoredAt])
+  @@index([normalizationRunId, normalizedMark])
+  @@schema("scoring")
+}
+
+enum RescoreJobStatus {
+  PENDING
+  RUNNING
+  NORMALIZING
+  SUCCEEDED
+  FAILED
+
+  @@schema("scoring")
+}
+
+enum SheetScoringStatus {
+  PENDING_ANSWERS
+  QUEUED
+  RUNNING
+  SCORED
+  QUARANTINED
+  FAILED
+
+  @@schema("scoring")
+}
+
+model SheetCandidateLink {
+  id           String           @id @default(uuid()) @db.Uuid
+  sheetId      String           @unique @db.Uuid
+  candidateId  String           @db.Uuid
+  sourceBatchId String          @db.Uuid
+  hubId        String           @db.VarChar(80)
+  batchKey     String?          @db.VarChar(160)
+  shiftId      String?          @db.VarChar(40)
+  contentHash  String           @unique @db.VarChar(128)
+  objectKey    String           @db.VarChar(512)
+  firstSeenAt  DateTime         @db.Timestamptz(3)
+  job          SheetScoringJob?
+
+  @@index([candidateId, firstSeenAt])
+  @@index([shiftId, sheetId])
+  @@schema("scoring")
+}
+
+model SheetScoringJob {
+  id               String             @id @default(uuid()) @db.Uuid
+  linkId           String             @unique @db.Uuid
+  link             SheetCandidateLink @relation(fields: [linkId], references: [id], onDelete: Restrict)
+  eventId          String             @db.VarChar(128)
+  correlationId    String             @db.VarChar(128)
+  status           SheetScoringStatus @default(PENDING_ANSWERS)
+  answers          Json?
+  answerKeyVersion Int?
+  rawMarkQuarter   Int?
+  wrongAnswers     Int?
+  explanation      Json?
+  attempts         Int                @default(0)
+  leaseOwner       String?            @db.VarChar(128)
+  leaseExpiresAt   DateTime?          @db.Timestamptz(3)
+  lastError        String?            @db.Text
+  createdAt        DateTime           @db.Timestamptz(3)
+  updatedAt        DateTime           @db.Timestamptz(3)
+  scoredAt         DateTime?          @db.Timestamptz(3)
+
+  @@index([status, leaseExpiresAt, createdAt])
+  @@schema("scoring")
+}
+
+model RescoreJob {
+  id                     String            @id @default(uuid()) @db.Uuid
+  shiftId                String            @db.VarChar(40)
+  sourceAnswerKeyVersion Int
+  targetAnswerKeyVersion Int
+  reason                 String            @db.Text
+  status                 RescoreJobStatus  @default(PENDING)
+  targetItemCount        Int
+  processedItemCount     Int               @default(0)
+  normalizedItemCount    Int               @default(0)
+  attempts               Int               @default(0)
+  leaseOwner             String?           @db.VarChar(128)
+  leaseExpiresAt         DateTime?         @db.Timestamptz(3)
+  startedAt              DateTime?         @db.Timestamptz(3)
+  completedAt            DateTime?         @db.Timestamptz(3)
+  failureReason          String?           @db.Text
+  correlationId          String            @db.VarChar(128)
+  createdAt              DateTime          @db.Timestamptz(3)
+  updatedAt              DateTime          @db.Timestamptz(3)
+  items                  RescoreItem[]
+  normalizationRun       NormalizationRun?
+
+  @@unique([shiftId, sourceAnswerKeyVersion, targetAnswerKeyVersion])
+  @@index([status, leaseExpiresAt, createdAt])
+  @@schema("scoring")
+}
+
+model RescoreItem {
+  id                   String     @id @default(uuid()) @db.Uuid
+  jobId                String     @db.Uuid
+  job                  RescoreJob @relation(fields: [jobId], references: [id])
+  sheetId              String     @db.Uuid
+  sourceImageHash      String     @db.VarChar(128)
+  sourceImageObjectKey String     @db.VarChar(512)
+  previousRawQuarter   Int
+  revisedRawQuarter    Int
+  wrongAnswers         Int
+  explanation          Json
+  normalized           Boolean    @default(false)
+  rescoredAt           DateTime   @db.Timestamptz(3)
+  normalizedAt         DateTime?  @db.Timestamptz(3)
+
+  @@unique([jobId, sheetId])
+  @@index([jobId, normalized, sheetId])
+  @@schema("scoring")
+}
+
+model OutboxMessage {
+  id             String    @id @default(uuid()) @db.Uuid
+  eventId        String    @unique @db.VarChar(128)
+  type           String    @db.VarChar(160)
+  version        Int
+  correlationId  String    @db.VarChar(128)
+  causationId    String?   @db.VarChar(128)
+  occurredAt     DateTime  @db.Timestamptz(3)
+  producer       String    @db.VarChar(100)
+  payload        Json
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  availableAt    DateTime  @default(now()) @db.Timestamptz(3)
+  attempts       Int       @default(0)
+  leaseOwner     String?   @db.VarChar(128)
+  leaseExpiresAt DateTime? @db.Timestamptz(3)
+  publishedAt    DateTime? @db.Timestamptz(3)
+  lastError      String?   @db.Text
+
+  @@index([publishedAt, availableAt, leaseExpiresAt, createdAt])
+  @@schema("scoring")
+}
+
+model InboxMessage {
+  eventId    String   @id @db.VarChar(128)
+  type       String   @db.VarChar(160)
+  consumedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@schema("scoring")
+}

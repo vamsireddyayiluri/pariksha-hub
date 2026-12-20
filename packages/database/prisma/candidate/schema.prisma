@@ -1,0 +1,102 @@
+generator client {
+  provider        = "prisma-client-js"
+  output          = "../../generated/candidate"
+  binaryTargets   = ["native", "debian-openssl-1.1.x"]
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("CANDIDATE_DATABASE_URL")
+  schemas  = ["candidate"]
+}
+
+enum WaiverStatus {
+  NOT_REQUESTED
+  PENDING
+  APPROVED
+  REJECTED
+
+  @@schema("candidate")
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+
+  @@schema("candidate")
+}
+
+model Applicant {
+  id                      String            @id @default(uuid()) @db.Uuid
+  applicantNumber         String            @unique @db.VarChar(40)
+  fullName                String?           @db.VarChar(160)
+  examCode                String?           @db.VarChar(80)
+  category                String?           @db.VarChar(40)
+  dateOfBirth             DateTime?         @db.Date
+  email                   String?           @db.VarChar(254)
+  phone                   String?           @db.VarChar(32)
+  address                 String?           @db.Text
+  homeDistrict            String?           @db.VarChar(120)
+  applicationStatus       ApplicationStatus @default(DRAFT)
+  applicationAt           DateTime          @db.Timestamptz(3)
+  submittedAt             DateTime?         @db.Timestamptz(3)
+  districtPreferences     Json
+  hasAccessibilityNeeds   Boolean           @default(false)
+  requiresGroundFloorSeat Boolean           @default(false)
+  requiresScribe          Boolean           @default(false)
+  waiverStatus            WaiverStatus       @default(NOT_REQUESTED)
+  waiverReason            String?            @db.Text
+  waiverRequestedAt       DateTime?          @db.Timestamptz(3)
+  waiverReviewedBy        String?            @db.VarChar(120)
+  waiverReviewedAt        DateTime?          @db.Timestamptz(3)
+  waiverReviewNote        String?            @db.Text
+  createdAt               DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([applicationAt, id])
+  @@index([applicationStatus, createdAt])
+  @@index([waiverStatus, waiverRequestedAt])
+  @@index([homeDistrict, createdAt])
+  @@schema("candidate")
+}
+
+model FeeWaiverApproval {
+  id          String   @id @default(uuid()) @db.Uuid
+  applicantId String   @unique @db.Uuid
+  eventId     String   @unique @db.VarChar(128)
+  approvedBy  String   @db.VarChar(120)
+  approvedAt  DateTime @db.Timestamptz(3)
+
+  @@schema("candidate")
+}
+
+model OutboxMessage {
+  id             String    @id @default(uuid()) @db.Uuid
+  eventId        String    @unique @db.VarChar(128)
+  type           String    @db.VarChar(160)
+  version        Int
+  correlationId  String    @db.VarChar(128)
+  causationId    String?   @db.VarChar(128)
+  occurredAt     DateTime  @db.Timestamptz(3)
+  producer       String    @db.VarChar(100)
+  payload        Json
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  availableAt    DateTime  @default(now()) @db.Timestamptz(3)
+  attempts       Int       @default(0)
+  leaseOwner     String?   @db.VarChar(128)
+  leaseExpiresAt DateTime? @db.Timestamptz(3)
+  publishedAt    DateTime? @db.Timestamptz(3)
+  lastError      String?   @db.Text
+
+  @@index([publishedAt, availableAt, leaseExpiresAt, createdAt])
+  @@schema("candidate")
+}
+
+model InboxMessage {
+  eventId    String   @id @db.VarChar(128)
+  type       String   @db.VarChar(160)
+  consumedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@schema("candidate")
+}

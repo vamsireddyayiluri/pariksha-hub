@@ -2,7 +2,7 @@
   "name": "parikshahub",
   "private": true,
   "version": "0.0.0",
-  "description": "ParikshaHub — distributed exam platform (Phase 2: foundation scaffold, no exam business logic yet)",
+  "description": "ParikshaHub — local distributed exam platform, Phase 3 scenario implementation",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=20"
@@ -10,24 +10,30 @@
   "workspaces": [
     "apps/*",
     "services/*",
+    "simulators/*",
     "workers/*",
     "packages/*"
   ],
   "scripts": {
-    "dev": "docker compose up -d && npm run db:migrate && concurrently -n candidate,payment,allocation,alloc-worker,scan-worker,web -c blue,green,yellow,magenta,cyan,white \"npm run dev -w services/candidate-service\" \"npm run dev -w services/payment-service\" \"npm run dev -w services/allocation-service\" \"npm run dev -w workers/allocation-worker\" \"npm run dev -w workers/scanning-worker\" \"npm run dev -w apps/web\"",
+    "dev": "concurrently -n candidate,payment,gateway,allocation,allocation-worker,admit-card,admit-card-worker,scanning,scanning-worker,scoring,scoring-worker,web -c blue,green,cyan,yellow,magenta,blueBright,blueBright,cyanBright,cyan,yellowBright,magentaBright,white \"npm run dev -w services/candidate-service\" \"npm run dev -w services/payment-service\" \"npm run dev -w simulators/payment-gateway\" \"npm run dev -w services/allocation-service\" \"npm run dev -w workers/allocation-worker\" \"npm run dev -w services/admit-card-service\" \"npm run dev -w workers/admit-card-worker\" \"npm run dev -w services/scanning-service\" \"npm run dev -w workers/scanning-worker\" \"npm run dev -w services/scoring-service\" \"npm run dev -w workers/scoring-worker\" \"npm run dev -w apps/web\"",
+    "start:local": "node --env-file=.env scripts/start-local.mjs",
+    "dev:payments": "concurrently -n payment,gateway -c green,cyan \"npm run dev --workspace services/payment-service\" \"npm run dev --workspace simulators/payment-gateway\"",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "npm run test:unit && npm run test:integration",
+    "test": "npm run test:unit && npm run test:integration && npm run test:scenarios && npm run test:load",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
+    "test:scenarios": "vitest run --project scenarios",
+    "test:load": "vitest run --project load",
     "db:migrate": "npm run db:migrate --workspace packages/database",
     "db:seed": "npm run db:seed --workspace packages/database",
-    "scenario": "echo \"NOT IMPLEMENTED: the scenario runner ships in a later phase (see CLAUDE.md scope priority). This command intentionally does nothing yet.\" && exit 1",
-    "load-test": "echo \"NOT IMPLEMENTED: k6 load test scripts ship in a later phase. This command intentionally does nothing yet.\" && exit 1"
+    "scenario": "node scripts/scenario.mjs",
+    "load-test": "npm run test:load",
+    "load-local": "npm run test:load"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
@@ -35,6 +41,7 @@
     "concurrently": "^9.1.2",
     "eslint": "^9.17.0",
     "eslint-config-prettier": "^9.1.0",
+    "fast-check": "^3.23.2",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.19.0",

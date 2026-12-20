@@ -1,0 +1,151 @@
+generator client {
+  provider        = "prisma-client-js"
+  output          = "../../generated/scanning"
+  binaryTargets   = ["native", "debian-openssl-1.1.x"]
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("SCANNING_DATABASE_URL")
+  schemas  = ["scanning"]
+}
+
+enum UploadBatchStatus {
+  RECEIVING
+  ASSEMBLING
+  COMPLETE
+  FAILED
+
+  @@schema("scanning")
+}
+
+enum SheetStatus {
+  RECEIVED
+  NEEDS_REVIEW
+  ACCEPTED
+  REJECTED
+
+  @@schema("scanning")
+}
+
+model UploadBatch {
+  id                String            @id @default(uuid()) @db.Uuid
+  hubId             String            @db.VarChar(80)
+  batchKey          String            @db.VarChar(160)
+  manifestHash      String?           @db.VarChar(128)
+  manifest          Json
+  totalChunks       Int
+  status            UploadBatchStatus @default(RECEIVING)
+  correlationId     String            @db.VarChar(128)
+  assemblyAttempts  Int               @default(0)
+  leaseOwner        String?           @db.VarChar(128)
+  leaseExpiresAt    DateTime?         @db.Timestamptz(3)
+  assemblyStartedAt DateTime?         @db.Timestamptz(3)
+  lastError         String?           @db.Text
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  completedAt       DateTime?         @db.Timestamptz(3)
+  occurrences       SheetOccurrence[]
+  hub               Hub               @relation(fields: [hubId], references: [id])
+
+  @@unique([hubId, batchKey])
+  @@index([status, leaseExpiresAt, createdAt])
+  @@schema("scanning")
+}
+
+model Hub {
+  id           String            @id @db.VarChar(80)
+  createdBy    String            @db.VarChar(120)
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+  batches      UploadBatch[]
+  operatorLinks HubOperatorLink[]
+
+  @@schema("scanning")
+}
+
+model HubOperatorLink {
+  hubId      String   @db.VarChar(80)
+  operatorId String   @db.VarChar(120)
+  boundAt    DateTime @default(now()) @db.Timestamptz(3)
+  hub        Hub      @relation(fields: [hubId], references: [id], onDelete: Restrict)
+
+  @@id([hubId, operatorId])
+  @@index([operatorId, hubId])
+  @@schema("scanning")
+}
+
+model UploadChunk {
+  id         String   @id @default(uuid()) @db.Uuid
+  batchId    String   @db.Uuid
+  chunkIndex Int
+  checksum   String   @db.VarChar(128)
+  sizeBytes  Int
+  objectKey  String   @unique @db.VarChar(512)
+  uploadedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([batchId, chunkIndex])
+  @@index([batchId, chunkIndex])
+  @@schema("scanning")
+}
+
+model AnswerSheet {
+  id          String            @id @default(uuid()) @db.Uuid
+  candidateId String            @db.Uuid
+  batchId     String            @db.Uuid
+  contentHash String            @unique @db.VarChar(128)
+  objectKey   String            @unique @db.VarChar(512)
+  status      SheetStatus       @default(RECEIVED)
+  receivedAt  DateTime          @default(now()) @db.Timestamptz(3)
+  occurrences SheetOccurrence[]
+
+  @@index([batchId, receivedAt])
+  @@index([candidateId, receivedAt])
+  @@schema("scanning")
+}
+
+model SheetOccurrence {
+  id            String      @id @default(uuid()) @db.Uuid
+  batchId       String      @db.Uuid
+  answerSheetId String      @db.Uuid
+  sequenceIndex Int
+  contentHash   String      @db.VarChar(128)
+  candidateId   String      @db.Uuid
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  batch         UploadBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  answerSheet   AnswerSheet @relation(fields: [answerSheetId], references: [id], onDelete: Restrict)
+
+  @@unique([batchId, sequenceIndex])
+  @@index([answerSheetId])
+  @@index([contentHash])
+  @@schema("scanning")
+}
+
+model OutboxMessage {
+  id             String    @id @default(uuid()) @db.Uuid
+  eventId        String    @unique @db.VarChar(128)
+  type           String    @db.VarChar(160)
+  version        Int
+  correlationId  String    @db.VarChar(128)
+  causationId    String?   @db.VarChar(128)
+  occurredAt     DateTime  @db.Timestamptz(3)
+  producer       String    @db.VarChar(100)
+  payload        Json
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  availableAt    DateTime  @default(now()) @db.Timestamptz(3)
+  attempts       Int       @default(0)
+  leaseOwner     String?   @db.VarChar(128)
+  leaseExpiresAt DateTime? @db.Timestamptz(3)
+  publishedAt    DateTime? @db.Timestamptz(3)
+  lastError      String?   @db.Text
+
+  @@index([publishedAt, availableAt, leaseExpiresAt, createdAt])
+  @@schema("scanning")
+}
+
+model InboxMessage {
+  eventId    String   @id @db.VarChar(128)
+  type       String   @db.VarChar(160)
+  consumedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@schema("scanning")
+}

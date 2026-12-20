@@ -6,6 +6,7 @@ networks:
 
 volumes:
   postgres-data:
+  postgres-dev-data:
   redis-data:
   rabbitmq-data:
   minio-data:
@@ -21,12 +22,34 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_locally}
       POSTGRES_DB: ${POSTGRES_DB:-parikshahub}
     ports:
-      - '${POSTGRES_PORT:-5432}:5432'
+      - '${POSTGRES_PORT:-55432}:5432'
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
       test:
         ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-parikshahub} -d ${POSTGRES_DB:-parikshahub}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - parikshahub
+
+  postgres-dev:
+    image: postgres:16-alpine
+    container_name: parikshahub-postgres-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DEV_POSTGRES_USER:-parikshahub_dev}
+      POSTGRES_PASSWORD: ${DEV_POSTGRES_PASSWORD:-local_dev_only}
+      POSTGRES_DB: ${DEV_POSTGRES_DB:-parikshahub_dev}
+    ports:
+      - '${DEV_POSTGRES_PORT:-5433}:5432'
+    volumes:
+      - postgres-dev-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ['CMD-SHELL', 'pg_isready -U ${DEV_POSTGRES_USER:-parikshahub_dev} -d ${DEV_POSTGRES_DB:-parikshahub_dev}']
       interval: 5s
       timeout: 5s
       retries: 10
@@ -140,13 +163,18 @@ services:
       NODE_ENV: test
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-parikshahub}:${RABBITMQ_PASSWORD:-change_me_locally}@rabbitmq:5672
       CANDIDATE_DATABASE_URL: postgresql://${POSTGRES_USER:-parikshahub}:${POSTGRES_PASSWORD:-change_me_locally}@postgres:5432/${POSTGRES_DB:-parikshahub}?schema=candidate
-      PAYMENT_DATABASE_URL: postgresql://${POSTGRES_USER:-parikshahub}:${POSTGRES_PASSWORD:-change_me_locally}@postgres:5432/${POSTGRES_DB:-parikshahub}?schema=payment
+      PAYMENT_DATABASE_URL: postgresql://${DEV_POSTGRES_USER:-parikshahub_dev}:${DEV_POSTGRES_PASSWORD:-local_dev_only}@postgres-dev:5432/${DEV_POSTGRES_DB:-parikshahub_dev}?schema=payment
       ALLOCATION_DATABASE_URL: postgresql://${POSTGRES_USER:-parikshahub}:${POSTGRES_PASSWORD:-change_me_locally}@postgres:5432/${POSTGRES_DB:-parikshahub}?schema=allocation
+      SCANNING_DATABASE_URL: postgresql://${POSTGRES_USER:-parikshahub}:${POSTGRES_PASSWORD:-change_me_locally}@postgres:5432/${POSTGRES_DB:-parikshahub}?schema=scanning
+      ADMIT_CARD_DATABASE_URL: postgresql://${POSTGRES_USER:-parikshahub}:${POSTGRES_PASSWORD:-change_me_locally}@postgres:5432/${POSTGRES_DB:-parikshahub}?schema=admit_card
+      SCORING_DATABASE_URL: postgresql://${POSTGRES_USER:-parikshahub}:${POSTGRES_PASSWORD:-change_me_locally}@postgres:5432/${POSTGRES_DB:-parikshahub}?schema=scoring
     volumes:
       - .:/workspace
       - tools-node-modules:/workspace/node_modules
     depends_on:
       postgres:
+        condition: service_healthy
+      postgres-dev:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy

@@ -46,6 +46,12 @@ export class ConflictError extends AppError {
   }
 }
 
+export class ExternalServiceError extends AppError {
+  constructor(serviceName: string, details?: unknown) {
+    super(`${serviceName} is unavailable`, 502, 'UPSTREAM_ERROR', details);
+  }
+}
+
 export function isAppError(err: unknown): err is AppError {
   return err instanceof AppError;
 }

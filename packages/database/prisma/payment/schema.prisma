@@ -1,0 +1,77 @@
+generator client {
+  provider        = "prisma-client-js"
+  output          = "../../generated/payment"
+  binaryTargets   = ["native", "debian-openssl-1.1.x"]
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("PAYMENT_DATABASE_URL")
+  schemas  = ["payment"]
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  WAIVED
+  REFUNDED
+
+  @@schema("payment")
+}
+
+model ExamFeePayment {
+  id                   String        @id @default(uuid()) @db.Uuid
+  applicantId          String        @db.Uuid
+  feeType              String        @default("EXAM") @db.VarChar(40)
+  amountPaise          Int
+  status               PaymentStatus @default(PENDING)
+  gatewayTransactionId String?       @unique @db.VarChar(160)
+  createdAt            DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@unique([applicantId, feeType])
+  @@index([status, createdAt])
+  @@schema("payment")
+}
+
+model GatewayCallback {
+  id                   String   @id @default(uuid()) @db.Uuid
+  gatewayTransactionId String   @unique @db.VarChar(160)
+  status               String   @db.VarChar(40)
+  payload              Json
+  receivedAt           DateTime @default(now()) @db.Timestamptz(3)
+
+  @@schema("payment")
+}
+
+model OutboxMessage {
+  id             String    @id @default(uuid()) @db.Uuid
+  eventId        String    @unique @db.VarChar(128)
+  type           String    @db.VarChar(160)
+  version        Int
+  correlationId  String    @db.VarChar(128)
+  causationId    String?   @db.VarChar(128)
+  occurredAt     DateTime  @db.Timestamptz(3)
+  producer       String    @db.VarChar(100)
+  payload        Json
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  availableAt    DateTime  @default(now()) @db.Timestamptz(3)
+  attempts       Int       @default(0)
+  leaseOwner     String?   @db.VarChar(128)
+  leaseExpiresAt DateTime? @db.Timestamptz(3)
+  publishedAt    DateTime? @db.Timestamptz(3)
+  lastError      String?   @db.Text
+
+  @@index([publishedAt, availableAt, leaseExpiresAt, createdAt])
+  @@schema("payment")
+}
+
+model InboxMessage {
+  eventId    String   @id @db.VarChar(128)
+  type       String   @db.VarChar(160)
+  consumedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@schema("payment")
+}

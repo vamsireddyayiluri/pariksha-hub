@@ -1,0 +1,97 @@
+generator client {
+  provider        = "prisma-client-js"
+  output          = "../../generated/admit-card"
+  binaryTargets   = ["native", "debian-openssl-1.1.x"]
+  previewFeatures = ["multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("ADMIT_CARD_DATABASE_URL")
+  schemas  = ["admit_card"]
+}
+
+enum AdmitCardStatus {
+  QUEUED
+  GENERATING
+  READY
+  FAILED
+  REPLACED
+  WITHDRAWN
+
+  @@schema("admit_card")
+}
+
+enum AdmitCardQueueIntent {
+  URGENT
+  BULK
+
+  @@schema("admit_card")
+}
+
+model AdmitCardJob {
+  id             String               @id @default(uuid()) @db.Uuid
+  candidateId    String               @db.Uuid
+  version        Int
+  queueIntent    AdmitCardQueueIntent
+  priority       Int
+  correlationId  String               @db.VarChar(128)
+  inputHash      String               @db.Char(64)
+  payload        Json
+  status         AdmitCardStatus      @default(QUEUED)
+  attempts       Int                  @default(0)
+  availableAt    DateTime             @default(now()) @db.Timestamptz(3)
+  leaseOwner     String?              @db.VarChar(128)
+  leaseExpiresAt DateTime?            @db.Timestamptz(3)
+  lastError      String?              @db.Text
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@unique([candidateId, version])
+  @@index([status, queueIntent, availableAt, priority, leaseExpiresAt, createdAt])
+  @@schema("admit_card")
+}
+
+model AdmitCard {
+  id          String          @id @default(uuid()) @db.Uuid
+  candidateId String          @db.Uuid
+  version     Int
+  status      AdmitCardStatus
+  objectKey   String          @unique @db.VarChar(512)
+  checksum    String          @db.VarChar(128)
+  verificationToken String     @unique @db.Char(64)
+  generatedAt DateTime        @db.Timestamptz(3)
+
+  @@unique([candidateId, version])
+  @@schema("admit_card")
+}
+
+model OutboxMessage {
+  id             String    @id @default(uuid()) @db.Uuid
+  eventId        String    @unique @db.VarChar(128)
+  type           String    @db.VarChar(160)
+  version        Int
+  correlationId  String    @db.VarChar(128)
+  causationId    String?   @db.VarChar(128)
+  occurredAt     DateTime  @db.Timestamptz(3)
+  producer       String    @db.VarChar(100)
+  payload        Json
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  availableAt    DateTime  @default(now()) @db.Timestamptz(3)
+  attempts       Int       @default(0)
+  leaseOwner     String?   @db.VarChar(128)
+  leaseExpiresAt DateTime? @db.Timestamptz(3)
+  publishedAt    DateTime? @db.Timestamptz(3)
+  lastError      String?   @db.Text
+
+  @@index([publishedAt, availableAt, leaseExpiresAt, createdAt])
+  @@schema("admit_card")
+}
+
+model InboxMessage {
+  eventId    String   @id @db.VarChar(128)
+  type       String   @db.VarChar(160)
+  consumedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@schema("admit_card")
+}

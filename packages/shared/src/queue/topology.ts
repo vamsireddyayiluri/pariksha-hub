@@ -20,7 +20,17 @@ export async function declareTopology(channel: Channel): Promise<void> {
 
   for (const queue of Object.values(QUEUE_NAMES)) {
     await channel.assertQueue(queue, { durable: true });
-    await channel.bindQueue(queue, EVENTS_EXCHANGE, queue);
+    await channel.bindQueue(
+      queue,
+      EVENTS_EXCHANGE,
+      queue === QUEUE_NAMES.paymentWaivers
+        ? 'candidate.fee-waiver-approved'
+        : queue === QUEUE_NAMES.paymentStatusEvents
+          ? 'payment.exam-fee-status-changed'
+          : queue === QUEUE_NAMES.scoringScanSheets
+            ? 'scanning.sheet.received'
+            : queue,
+    );
 
     await channel.assertQueue(retryQueueName(queue), {
       durable: true,
