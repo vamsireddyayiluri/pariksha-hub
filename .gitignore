@@ -10,6 +10,7 @@ dist/
 build/
 coverage/
 *.tsbuildinfo
+packages/database/generated/
 
 # Local data volumes (MinIO / Postgres)
 .minio-data/
